@@ -1,5 +1,14 @@
 # WRC 4 — status
 
+## 2026-12-24 · Profile survives a restart; stage path found
+
+- **Reload.** A new process from power-on with the card written on 23 December opens the main menu with "Current Profile
+  aaaaa" and does not ask for a new profile; Quick Race then starts ([26 captures](../tests/profile-reload.sha256),
+  software renderer).
+- **Stage path.** Same layout as WRC 3. Drosohori 2: 2,280 points, 11,362 m, descriptor `0x14755DC`; the body matrix lies at
+  `0x1877410`. The shared `tools/pilot.py` follows it; the drive to the finish is still running.
+- The stage clock is correct here: 0.20 s per 10 frames.
+
 ## 2026-12-23 · v1.00 drives a gravel stage
 
 **Reference disc.** `SCES-52389` v1.00 PAL, 24 files, ISO SHA-256
