@@ -25,6 +25,7 @@ def main():
     p.add_argument("--timeout", type=int, default=7200)
     p.add_argument("--reference", type=Path)
     a = p.parse_args()
+    a.backend = a.backend.resolve()
     game = a.backend / "games" / a.name
     program = next(x for x in (game / "disc").iterdir() if re.fullmatch(r"S[A-Z]{3}_\d{3}\.\d\d", x.name))
     out = a.out.resolve()

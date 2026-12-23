@@ -6,4 +6,5 @@ root=$(cd "$(dirname "$0")/.." && pwd); name=$1 iso=$2; shift 2
 python3 -B "$root/tools/backend.py" "$root/local/backend" --downloads "${PS2_DOWNLOADS:-$HOME/recomp/cache/downloads}"
 python3 -B "$root/tools/disc.py" "$root/local/backend" "$iso"
 cd "$root/local/backend"
+chmod +x scripts/*.sh  # zipfile drops the mode bits
 PS2_JOBS=${PS2_JOBS:-6} bash scripts/port.sh "$name" "$iso" --native-only "$@"
