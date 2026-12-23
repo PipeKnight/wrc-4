@@ -1,0 +1,56 @@
+diff --git a/runtime/src/system.cpp b/runtime/src/system.cpp
+index 9016a3d..d187ab6 100644
+--- a/runtime/src/system.cpp
++++ b/runtime/src/system.cpp
+@@ -164,6 +164,43 @@ void dump_frame() {
+     if (std::fclose(f) != 0 || !written) std::fprintf(stderr, "[capture] Failed to write %s\n", name);
+ }
+ 
++// PS2_DRIVE=<commands>,<replies>: a test driver in another process, one exchange per video frame over two named pipes. The
++// runner sends the frame number (u64). The driver answers with any number of 'R' <u32 address> <u32 bytes>, each returning guest
++// memory, then 'G' <u16 buttons> <u8 left stick x> <u8 square pressure, 0 for none given>, the pad for this frame. Guest time stands still meanwhile, so equal
++// answers give equal runs, and the same input can be replayed with --press and --axis alone.
++void drive_pad() {
++    static std::FILE *in = nullptr, *out = nullptr;
++    static const bool on = [] {
++        const std::string spec = os::env("PS2_DRIVE");
++        const auto comma = spec.find(',');
++        if (comma == std::string::npos) return false;
++        in = os::open(spec.substr(0, comma), "rb");
++        out = os::open(spec.substr(comma + 1), "wb");
++        return in && out;
++    }();
++    if (!on || !in) return;
++    const std::uint64_t frame = g_frames;
++    bool good = std::fwrite(&frame, sizeof frame, 1, out) == 1 && std::fflush(out) == 0;
++    while (good) {
++        const int command = std::fgetc(in);
++        std::uint32_t words[2] = {};
++        if (command == 'R') {
++            good = std::fread(words, sizeof words, 1, in) == 1 && words[0] < kRamSize && words[1] <= kRamSize - words[0] &&
++                   std::fwrite(g_ram + words[0], 1, words[1], out) == words[1] && std::fflush(out) == 0;
++        } else if (command == 'G') {
++            good = std::fread(words, 4, 1, in) == 1;
++            if (!good) break;
++            set_pad_buttons(static_cast<std::uint16_t>(words[0]), 0);
++            set_pad_axis(2, static_cast<std::uint8_t>(words[0] >> 16), 0);
++            if (const std::uint8_t brake = static_cast<std::uint8_t>(words[0] >> 24)) set_pad_pressure(15, brake, 0);
++            return;
++        } else good = false;
++    }
++    std::fprintf(stderr, "[drive] the test driver left at frame %llu\n", static_cast<unsigned long long>(frame));
++    std::fclose(in);
++    in = nullptr;
++}
++
+ void apply_presses() {
+     // Once the last press is over the pad is left alone, so the web page's live input works after a scripted start.
+     std::uint64_t last = 0;
+@@ -187,6 +223,7 @@ void apply_presses() {
+             if (g_frames >= p.frame && g_frames < p.frame + p.frames) axes[p.axis] = p.value;
+         for (int a = 0; a < 4; ++a) set_pad_axis(a, axes[a], 0);
+     }
++    drive_pad();
+ }
+ 
+ std::mutex g_pad_lock;

@@ -12,7 +12,7 @@ The Russian image below is v1.01 with a different, repacked boot program. Do not
 the game is translated while it runs. Coverage, rejected seeds and unsupported instructions of the unpacked
 game are not measured. No dispatch misses in the runs below.
 
-**Observed.** Headless software renderer, scripted pad, disposable card. Logos, language, title, intro film,
+**Observed.** Headless, Vulkan renderer on the RTX 4000 at 1×, scripted pad, disposable card. Logos, language, title, intro film,
 profile name, card format and profile save, main menu, Quick Race, Greece SS3 Drosohori 2 (gravel). Loading screen,
 service area, start, running timer, pace-note icons, acceleration to third gear, then the unsteered car stops at the
 roadside. 13,500 frames, 79,626,263,378 cycles. The same frames repeat after a clean rebuild:
@@ -27,7 +27,7 @@ roadside. 13,500 frames, 79,626,263,378 cycles. The same frames repeat after a c
 
 **Open.** One IOP allocation of 0xD1700 bytes fails during startup; effect on sound unknown. Not tested: finishing a
 stage, splits against the result, Junior WRC against the top class, championship resume, reading the save after a
-restart, sound output, hardware renderer, speed, controllers.
+restart, sound output, software renderer, speed, controllers.
 
 **Next.** Steer a full stage, then compare splits and the classification.
 
@@ -44,9 +44,9 @@ It is not the reference. The second image, now the reference above, needed unrar
 **Code.** The ELF is one packed segment at `0x01300000`, entry `0x01300008`. The static pass sees
 only the loader. The game itself is translated while it runs (`PS2_EE_LIVE`), as in Rally Evolved.
 
-**Observed.** Headless software renderer, no input, 3,000 frames, 17,694,736,992 cycles, no dispatch
+**Observed.** Headless, Vulkan renderer on the RTX 4000 at 1×, no input, 3,000 frames, 17,694,736,992 cycles, no dispatch
 misses, 583,005 primitives. 30 captures: publisher texts, Evolution Studios logo, language selection
 from about frame 1100, then from frame 2600 a sequence of a car on a gravel road with the WRC 4 logo.
 Hashes: [boot-rus.sha256](../tests/boot-rus.sha256). One run only; repeatability is not checked.
 
-**Not observed.** Main menu, stage, any input, saves, sound, hardware renderer.
+**Not observed.** Main menu, stage, any input, saves, sound, software renderer.

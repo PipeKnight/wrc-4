@@ -1,4 +1,4 @@
-"""Run the headless software renderer with scripted input and hash every capture.
+"""Run headless with scripted input and hash every capture.
 
 usage: probe.py PORT ISO OUT --frames N [--every N] [--press F:BUTTON:LEN ...] [--card CARD]
 PORT is the directory made by build.sh (contains runner, disc and game folder).
@@ -7,8 +7,10 @@ import argparse
 import hashlib
 import os
 import re
+import shlex
 import shutil
 import subprocess
+import sys
 from pathlib import Path
 
 
@@ -24,6 +26,10 @@ def main():
     p.add_argument("--card", type=Path, help="start from a copy of this card")
     p.add_argument("--save-state", type=int, metavar="FRAME", help="write OUT/checkpoint.state")
     p.add_argument("--load-state", type=Path)
+    p.add_argument("--soft", action="store_true", help="software GS; without it the run uses the graphics card (gpu queue)")
+    p.add_argument("--compiled-vu", action="store_true", help="live-compile vector programs, wait for them at exit")
+    p.add_argument("--wav", action="store_true", help="record the SPU2 mix")
+    p.add_argument("--pilot", help="arguments for tools/pilot.py, which then controls the pad")
     p.add_argument("--timeout", type=int, default=7200)
     p.add_argument("--reference", type=Path)
     a = p.parse_args()
@@ -42,6 +48,18 @@ def main():
     env.update(PS2_EE_LIVE=str(cache), PS2_EE_LIVE_REPEATED_INTERPRET="1", PS2_EE_LIVE_JOBS="2",
                PS2_VU_CXX="clang++", PS2_VU_INTERPRET="1", PS2_LANGUAGE="1",
                PS2_VU_DEFER_XGKICK="1")
+    if a.soft:
+        env["PS2_GS"] = "soft"
+    if a.compiled_vu:
+        (game / "live-vu").mkdir(exist_ok=True)
+        del env["PS2_VU_INTERPRET"]
+        env.update(PS2_VU_LIVE=str(game / "live-vu"), PS2_VU_LIVE_DRAIN="1")
+    if a.wav:
+        env["PS2_DUMP_AUDIO"] = str(out / "mix.wav")
+    if a.pilot is not None:
+        for name in ("commands", "replies"):
+            os.mkfifo(out / name)
+        env["PS2_DRIVE"] = f"{out}/commands,{out}/replies"
     env.update({k[4:]: v for k, v in os.environ.items() if k.startswith("WRC_PS2_")})
     cmd = [a.backend / f"build/native-{a.name}/ps2run", program, "--disc", a.iso.resolve(), "--pal",
            "--frames", str(a.frames), "--frame-every", str(a.every), "--frames-dir", out,
@@ -52,9 +70,18 @@ def main():
         cmd += ["--save-state", f"{a.save_state}:{out}/checkpoint.state"]
     if a.load_state:
         cmd += ["--load-state", a.load_state.resolve()]
+    pilot = None
+    if a.pilot is not None:
+        pilot = subprocess.Popen([sys.executable, "-B", Path(__file__).with_name("pilot.py"), out, out, *shlex.split(a.pilot)])
     with (out / "run.log").open("wb") as log:
         code = subprocess.run(cmd, cwd=game, env=env, stdout=log, stderr=subprocess.STDOUT,
                               timeout=a.timeout).returncode
+    if pilot:
+        try:
+            pilot.wait(20)
+        except subprocess.TimeoutExpired:
+            pilot.kill()
+        print("pilot exit", pilot.returncode)
     text = (out / "run.log").read_text("utf-8", "replace")
     stop = re.search(r"\[ee\] stopped after (\d+) frames, (\d+) cycles: ([^\r\n]+)", text)
     print("exit", code, "|", stop[0] if stop else "NO STOP LINE")
