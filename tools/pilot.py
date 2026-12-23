@@ -122,6 +122,7 @@ class Driver:
         self.guest, self.a, self.log = guest, a, log
         self.path = self.at = self.yaw = self.last = None
         self.slow = self.back = 0
+        self.done = False
 
     def drive(self, frame):
         m = self.guest.read(self.a.car, "16f")
@@ -129,6 +130,11 @@ class Driver:
         if self.path is None:
             self.path = StagePath(self.guest, self.a.path, pos, self.a.grip, self.a.brake, self.a.top)
             self.log.write(f"{frame} path at {self.path.address:#x}: {self.path.n} points, {self.path.gone[-1]:.0f} m\n")
+        if self.done or self.last and math.dist(pos, self.last) > 100:
+            if not self.done:
+                self.log.write(f"{frame} finished: the game moved the car away\n")
+            self.done = True
+            return 0, 128
         path, c = self.path, self.path.c
         span = range(path.n) if self.at is None else range(max(0, self.at - 10), min(path.n, self.at + 25))
         self.at = at = min(span, key=lambda i: math.dist(c[i], pos))
