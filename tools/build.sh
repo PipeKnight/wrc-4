@@ -7,4 +7,6 @@ python3 -B "$root/tools/backend.py" "$root/local/backend" --downloads "${PS2_DOW
 python3 -B "$root/tools/disc.py" "$root/local/backend" "$iso"
 cd "$root/local/backend"
 chmod +x scripts/*.sh  # zipfile drops the mode bits
+# The boot program is packed. Addresses the runner learned from unpacked code must not seed the static pass.
+rm -f "games/$name/entries.txt"
 PS2_JOBS=${PS2_JOBS:-6} bash scripts/port.sh "$name" "$iso" --native-only "$@"

@@ -1,14 +1,45 @@
 # WRC 4 — status
 
+## 2026-12-23 · v1.00 drives a gravel stage
+
+**Reference disc.** `SCES-52389` v1.00 PAL, 24 files, ISO SHA-256
+`ff51353150a0b8f8ef52104817a850d5d5a6d491264156b0e11141d8d533dc06`, boot ELF
+`a160d05d8142d7a4b7955a664f6ce40f0671a2f915f22f8335da77cfdf8b1dbe` (1,288,880 bytes). The RAR passes
+`unrar t`. The text is English and nothing looks modified, but there is no independent retail hash to compare with.
+The Russian image below is v1.01 with a different, repacked boot program. Do not mix their caches or results.
+
+**Code.** The boot program is packed (`0x00400000`, entry `0x00400008`), so the static pass covers the loader and
+the game is translated while it runs. Coverage, rejected seeds and unsupported instructions of the unpacked
+game are not measured. No dispatch misses in the runs below.
+
+**Observed.** Headless software renderer, scripted pad, disposable card. Logos, language, title, intro film,
+profile name, card format and profile save, main menu, Quick Race, Greece SS3 Drosohori 2 (gravel). Loading screen,
+service area, start, running timer, pace-note icons, acceleration to third gear, then the unsteered car stops at the
+roadside. 13,500 frames, 79,626,263,378 cycles. The same frames repeat after a clean rebuild:
+[boot](../tests/boot.sha256) (30) and [Quick Race](../tests/quick-race-drosohori.sha256) (76, from a saved state at 5900).
+
+**Fixed.**
+- Quick Race stopped at `0x002D5BC0` with "unsupported delay slot": two `blez` in a row to one `jr ra`.
+  [Patch](../patches/ee-dynamic-delay-slot.patch), [synthetic test](../tests/test_delay_chain.py). The `jr` case follows
+  the recorded `beq` rule and is not confirmed by a console recording.
+- A rebuild seeded with addresses of unpacked code jumped to 0 at frame 50 of a cold boot. `tools/build.sh`
+  now clears `entries.txt`. Static translation of packed bytes can still collide with a real entry by chance.
+
+**Open.** One IOP allocation of 0xD1700 bytes fails during startup; effect on sound unknown. Not tested: finishing a
+stage, splits against the result, Junior WRC against the top class, championship resume, reading the save after a
+restart, sound output, hardware renderer, speed, controllers.
+
+**Next.** Steer a full stage, then compare splits and the classification.
+
 ## 2026-12-23 · First boot, Russian fan translation
 
 **Disc.** `SCES-52389` v1.01 PAL, 24 files. ISO SHA-256
 `fec6a81bd5b2fe3a452dad766a9329fdef6107d210a82e7262dac4716981e2bf`, boot ELF
 `447ca41af0a62206979383f4aadfd2c3ee4d042ad72d683aad51b390c87a36cd` (2,262,744 bytes).
 Identified by contents as a modified image: Russian text replaces English under the British flag.
-It is not the reference. A second image (RAR, 2,892,953,600-byte MDF listed) could not be unpacked:
-7-Zip 23.01 crashes and bsdtar 3.7.2 stops after 229 MB. Whether that archive is damaged is unknown,
-and so is whether the boot ELF above matches the retail one.
+It is not the reference. The second image, now the reference above, needed unrar:
+7-Zip 23.01 crashes and bsdtar 3.7.2 stops after 229 MB.
+
 
 **Code.** The ELF is one packed segment at `0x01300000`, entry `0x01300008`. The static pass sees
 only the loader. The game itself is translated while it runs (`PS2_EE_LIVE`), as in Rally Evolved.

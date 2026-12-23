@@ -22,6 +22,8 @@ def main():
     p.add_argument("--every", type=int, default=100)
     p.add_argument("--press", action="append", default=[])
     p.add_argument("--card", type=Path, help="start from a copy of this card")
+    p.add_argument("--save-state", type=int, metavar="FRAME", help="write OUT/checkpoint.state")
+    p.add_argument("--load-state", type=Path)
     p.add_argument("--timeout", type=int, default=7200)
     p.add_argument("--reference", type=Path)
     a = p.parse_args()
@@ -38,13 +40,18 @@ def main():
     cache.mkdir(exist_ok=True)
     env = {k: v for k, v in os.environ.items() if not k.startswith("PS2_")}
     env.update(PS2_EE_LIVE=str(cache), PS2_EE_LIVE_REPEATED_INTERPRET="1", PS2_EE_LIVE_JOBS="2",
-               PS2_VU_CXX="clang++", PS2_VU_INTERPRET="1", PS2_LANGUAGE="1")
+               PS2_VU_CXX="clang++", PS2_VU_INTERPRET="1", PS2_LANGUAGE="1",
+               PS2_VU_DEFER_XGKICK="1")
     env.update({k[4:]: v for k, v in os.environ.items() if k.startswith("WRC_PS2_")})
     cmd = [a.backend / f"build/native-{a.name}/ps2run", program, "--disc", a.iso.resolve(), "--pal",
            "--frames", str(a.frames), "--frame-every", str(a.every), "--frames-dir", out,
            "--misses", out / "misses.txt", "--memcard", card]
     for press in a.press:
         cmd += ["--press", press]
+    if a.save_state:
+        cmd += ["--save-state", f"{a.save_state}:{out}/checkpoint.state"]
+    if a.load_state:
+        cmd += ["--load-state", a.load_state.resolve()]
     with (out / "run.log").open("wb") as log:
         code = subprocess.run(cmd, cwd=game, env=env, stdout=log, stderr=subprocess.STDOUT,
                               timeout=a.timeout).returncode
@@ -66,7 +73,7 @@ def main():
         same = a.reference.read_text() == "".join(sums)
         print("reference", "MATCH" if same else "DIFFERENT")
         code = code or not same
-    raise SystemExit(code or not stop)
+    raise SystemExit(code or not stop or stop[3] != "frame limit reached")
 
 
 if __name__ == "__main__":

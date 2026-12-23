@@ -1,0 +1,80 @@
+--- a/runtime/include/ps2/generated.hpp
++++ b/runtime/include/ps2/generated.hpp
+@@ -51,6 +51,8 @@
+ void breakpoint(Cpu &c, std::uint32_t pc);
+ void trap(Cpu &c, std::uint32_t pc);
+ void stop(Cpu &c, std::uint32_t pc, const char *what);
++// Runs one plain instruction at an address known only at run time, as the delay slot of a chain of branches. False: it stopped.
++bool run_slot(Cpu &c, std::uint32_t pc);
+ void probe(Cpu &c, std::uint32_t pc);
+ 
+ std::uint32_t mfc0(Cpu &c, std::uint32_t reg, std::uint32_t sel);
+--- a/runtime/src/ee_live.cpp
++++ b/runtime/src/ee_live.cpp
+@@ -61,7 +61,7 @@
+ 
+ // Bump when recomp/codegen.cpp or recomp/analysis.cpp change what they write for the same code in a way the headers do not show: an
+ // old library would otherwise still be loaded (the cache also drops libraries of another runner version by the stamp).
+-constexpr const char *kGeneratorVersion = "ee-live 5";
++constexpr const char *kGeneratorVersion = "ee-live 6";
+ 
+ using Clock = lb::Clock;
+ 
+--- a/runtime/include/ps2/ee_live_abi.hpp
++++ b/runtime/include/ps2/ee_live_abi.hpp
+@@ -24,6 +24,7 @@
+     X(void, breakpoint, (Cpu &c, std::uint32_t pc), (c, pc))                                                                   \
+     X(void, trap, (Cpu &c, std::uint32_t pc), (c, pc))                                                                         \
+     X(void, stop, (Cpu &c, std::uint32_t pc, const char *what), (c, pc, what))                                                 \
++    X(bool, run_slot, (Cpu &c, std::uint32_t pc), (c, pc))                                                                     \
+     X(void, probe, (Cpu &c, std::uint32_t pc), (c, pc))                                                                        \
+     X(std::uint32_t, mfc0, (Cpu &c, std::uint32_t reg, std::uint32_t sel), (c, reg, sel))                                      \
+     X(void, mtc0, (Cpu &c, std::uint32_t reg, std::uint32_t value), (c, reg, value))                                           \
+--- a/runtime/src/interp.cpp
++++ b/runtime/src/interp.cpp
+@@ -623,9 +623,8 @@
+     }
+     if (!has_condition || go) {
+         if (x.op == Bc1f || x.op == Bc1t) return slot_flow(c, p + 4, to, nesting + 1, depth, pc);
+-        if (next.known()) return slot_flow(c, next.pc, to, nesting + 1, depth, pc);
+-        stop(c, p, "unsupported delay slot");
+-        return Go::Return;
++        // `jr ra` reached twice in a row (WRC 4, blez in the slot of a blez, both to one `jr ra`): the slot is at the return address.
++        return slot_flow(c, next.known() ? next.pc : next.var, to, nesting + 1, depth, pc);
+     }
+     if (!likely) return transfer(c, next, p, depth, pc);
+     if (next.known()) {
+@@ -645,6 +644,19 @@
+     }
+     return simple(c, ds);
+ }
++
++}  // namespace
++
++bool run_slot(Cpu &c, std::uint32_t pc) {
++    const Insn x = fetch(pc);
++    if (x.op == Invalid || x.op == Syscall || recomp::has_delay_slot(x.op)) {
++        stop(c, pc, "unsupported delay slot");
++        return false;
++    }
++    return simple(c, x);
++}
++
++namespace {
+ 
+ bool g_verbose = false, g_verbose_known = false;
+ std::uint32_t g_reported = 0;
+--- a/recomp/codegen.cpp
++++ b/recomp/codegen.cpp
+@@ -520,7 +520,10 @@
+         if (!cond.empty()) line(std::format("if ({}) {{", go));
+         if (x.op == Bc1f || x.op == Bc1t) slot_flow(p + 4, to, depth + 1);
+         else if (next.known()) slot_flow(next.pc, to, depth + 1);
+-        else line(unsupported);
++        else {
++            line(std::format("if (!run_slot(c, {})) return;", next.var));
++            transfer(to, p);
++        }
+         if (!cond.empty()) {
+             line("} else {");
+             if (!likely) {
