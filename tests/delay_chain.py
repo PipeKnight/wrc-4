@@ -1,6 +1,6 @@
 """Two taken branches in a row that share one `jr ra`: the instruction at the return address runs twice.
 
-usage: test_delay_chain.py BACKEND RUNTIME_BUILD_CXXFLAGS...  (synthetic program, no game data)
+usage: delay_chain.py BACKEND RUNTIME_BUILD_CXXFLAGS...  (synthetic program, no game data)
 Runs the same program from translated code and in the interpreter.
 """
 import os

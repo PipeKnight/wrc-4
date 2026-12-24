@@ -1,0 +1,36 @@
+#!/bin/sh
+set -eu
+dir=$(CDPATH= cd -- "$(dirname -- "$0")" && pwd)
+prompt="Select your WRC 4 disc image (Europe, SCES-52389)"
+if [ "$(uname -s)" = Darwin ]; then
+    root="$dir"
+    export PATH="/opt/homebrew/bin:/usr/local/bin:$PATH"
+    data="${WRC4_DATA:-$HOME/Library/Application Support/WRC4Recomp}"
+else
+    root="$dir/support"
+    data="${WRC4_DATA:-${XDG_DATA_HOME:-$HOME/.local/share}/WRC4Recomp}"
+fi
+export WRC4_DATA="$data"
+if [ "${1:-}" = --version ]; then
+    echo "WRC 4 Recomp $(cat "$root/VERSION")"
+    exit 0
+fi
+if [ "$#" = 0 ]; then
+    # Started without options: use the disc image of the last time, or ask.
+    disc=$(cat "$data/disc.txt" 2>/dev/null || true)
+    if [ ! -f "$disc" ]; then
+        if [ "$(uname -s)" = Darwin ]; then
+            disc=$(osascript -e "POSIX path of (choose file with prompt \"$prompt\")") || exit 0
+        elif command -v zenity >/dev/null; then
+            disc=$(zenity --file-selection --title="$prompt" --file-filter='*.iso *.ISO') || exit 0
+        else
+            echo "Start with --disc IMAGE.iso (see --help)" >&2
+            exit 2
+        fi
+        python3 -I -B "$root/tools/desktop.py" --inspect-disc --disc "$disc"
+        mkdir -p "$data"
+        printf '%s\n' "$disc" > "$data/disc.txt"
+    fi
+    set -- --disc "$disc"
+fi
+exec python3 -I -B "$root/tools/desktop.py" "$@"

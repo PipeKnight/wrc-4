@@ -1,15 +1,73 @@
 # WRC 4 Recomp
 
-Static recompilation of WRC 4 (2004, Evolution Studios), Europe `SCES-52389`. Early development:
-there is no release. See [status](docs/STATUS.md), [acceptance](docs/ACCEPTANCE.md) and
-[what carries over from Rally Evolved](docs/CARRY-OVER.md).
+An independent port of WRC 4 (Evolution Studios, 2004) for PlayStation 2. It compiles the game on your computer from your own disc
+and runs it in a window. It works with the European disc `SCES-52389` only.
 
-You need your own disc image. Game code, assets, saves and captures stay in `local/` and out of Git.
+**There is no release yet and nothing to download.** The packages are only being prepared. Nobody has played the port by hand;
+the table below says what was tested and how.
 
-    tools/build.sh wrc-4 IMAGE.iso
-    python3 tools/probe.py local/backend wrc-4 IMAGE.iso local/qa/boot --frames 2000 --press 1900:cross:12
+No game data is included. You need an image of your own disc (`.iso`).
 
-The build runs twice: in between it starts your disc for a second without a window to fetch the programs of the first vector unit
-(`tools/vu0.py`), so that they are compiled as well.
+## What works, and what nobody has tested
 
-The backend is ps2-native-recomp, pinned in `tools/backend.py`, with the patches in `patches/order.txt`.
+Everything was tested with programs that press the buttons, on Linux and without a screen.
+
+| | |
+| --- | --- |
+| Seen working | Two stages of the championship on Novice (Monte Carlo SS1 and SS2) with saving and a restart between them, and the standings after them. A whole quick race in Greece, its replay saved and played again after a restart |
+| Setup | Not yet tested with a real disc |
+| Speed | **Slow.** At the start of a stage a test machine with weak cores reached 35 of the 50 frames per second at normal resolution |
+| Not tested by hand | Screen, sound and films, real controllers and wheels |
+| Not tested with a disc | A real Windows PC and a Mac. There the packages were only built, and tested with a made-up program |
+| Not played | A whole rally or championship to its end, the other rallies, two players, higher difficulties, other languages |
+
+[Status](docs/STATUS.md) names the evidence, [acceptance](docs/ACCEPTANCE.md) what is open, and [launcher features](docs/LAUNCHER.md) what
+the RecompLauncher profile covers.
+
+## Download and play
+
+These files will exist from v0.1.0 on.
+
+| System | File | Needed first |
+| --- | --- | --- |
+| Windows x64 | `WRC4-Windows-x64.exe`, or `WRC4-Easy-Setup-Windows-x64.zip` for RecompLauncher | nothing; the first start downloads the build tools |
+| Linux x64 | `WRC4-Linux-x64.AppImage` or `.tar.gz` | Python 3.10+, Clang, CMake, Ninja, curl, SDL2 development files |
+| macOS 15 or later, Apple Silicon | `WRC4-macOS-arm64.dmg`, or the `.zip` for RecompLauncher | the same, for example `brew install cmake ninja sdl2` and Xcode's command line tools |
+
+Start it and choose your disc image. The first start builds the game, which takes a while. Later starts go straight to the game. Memory card, keys, quick saves and logs are kept in the data folder:
+`%LOCALAPPDATA%\WRC4Recomp`, `~/.local/share/WRC4Recomp` or `~/Library/Application Support/WRC4Recomp`.
+
+- **F1**, or Select and Start together, opens the menu: quick saves, picture, resolution, keys, quit.
+- `--controls racing-triggers` puts accelerator and brake on the triggers and leaves the buttons free; `--controls wheel` is for wheels.
+- `--scale 1` or `--scale low-spec` helps slow computers. `--help` lists every option.
+
+## How it is built
+
+The game's program is packed on the disc, so only its loader can be translated in advance. The setup builds the runner, starts the disc for a
+second without a window, and translates the game when it lies unpacked in memory. It also takes the programs of the first vector unit from there
+([vu0.py](tools/vu0.py)) and builds them in. Then it plays the start of a stage unseen, so that the programs of the second unit are compiled too.
+
+## Developing
+
+```sh
+python3 tools/package.py                          # packages for this system, in local/packages
+python3 tools/desktop.py --prepare --disc IMAGE   # what a player's first start does; without --prepare it also plays
+python3 -m unittest discover -s tests
+
+tools/build.sh wrc-4 IMAGE                        # the build that the test scripts use
+python3 tools/probe.py local/backend wrc-4 IMAGE local/qa/boot --frames 2000 --press 1900:cross:12
+```
+
+The backend is [ps2-native-recomp](https://github.com/exoteric33/ps2-native-recomp), pinned in `tools/backend.py`, with the patches in
+`patches/order.txt`. For the Windows package see [docs/WINDOWS-PACKAGE.md](docs/WINDOWS-PACKAGE.md). What carries over from my WRC: Rally Evolved
+port is in [docs/CARRY-OVER.md](docs/CARRY-OVER.md).
+
+Images, the boot program, generated code, saves and captures stay under `local/`, outside Git.
+
+## Credits
+
+- [ps2-native-recomp](https://github.com/exoteric33/ps2-native-recomp) by exoteric33, Samir Nuri and others (MIT up to 17 December 2026): the
+  translator and the runtime, at a pinned revision. The `upstream-*.patch` files bring later MIT commits by ripsnort, exoteric33, Stilgear and
+  AsuraSerph to it; each names its commits. The other patches are shared with my other PS2 ports.
+
+The icon is the game's official cover. It belongs to its owners and is not covered by the MIT licence ([details](packaging/ICON.md)).

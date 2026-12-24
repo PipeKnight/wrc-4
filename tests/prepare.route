@@ -1,0 +1,36 @@
+# FRAME:BUTTON:FRAMES. Language, title, a new profile with the name as it stands, the card, then Quick Race: the stage starts at frame 12300.
+1150:cross:12
+2000:start:12
+2600:cross:12
+3200:cross:12
+3800:cross:12
+4400:cross:12
+5000:cross:12
+5600:cross:12
+5960:right:8
+6000:right:8
+6040:right:8
+6080:right:8
+6120:right:8
+6160:right:8
+6200:right:8
+6240:right:8
+6280:right:8
+6320:right:8
+6450:cross:12
+6700:right:8
+6900:cross:12
+7600:cross:12
+8100:cross:12
+8600:cross:12
+9100:cross:12
+9600:cross:12
+10100:cross:12
+10600:cross:12
+11100:cross:12
+11600:cross:12
+# Full throttle and off the road, then back and on again.
+12500:cross:980
+13600:square:200
+13850:cross:700
+14700:start:12

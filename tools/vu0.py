@@ -24,6 +24,30 @@ GAMES = {  # by boot program: main memory address of both parts, bytes of the se
 }
 
 
+def ready(folder, program):
+    digest, names = GAMES[program][3:]
+    files = [folder / f"{n}.bin" for n in names]
+    return all(f.is_file() and hashlib.sha256(f.read_bytes()).hexdigest() == digest for f in files)
+
+
+def cut(memory, program, folder):
+    """Take the block out of a copy of main memory. False: it is not there."""
+    first, second, rest, digest, names = GAMES[program]
+    with memory.open("rb") as f:
+        f.seek(first)
+        block = f.read(SPLIT)
+        f.seek(second)
+        block += f.read(rest)
+    block = block.ljust(SIZE, b"\0")
+    if hashlib.sha256(block).hexdigest() != digest:
+        return False
+    folder.mkdir(parents=True, exist_ok=True)
+    for name in names:
+        (folder / f"{name}.bin").write_bytes(block)
+    print(f"vu0: {len(names)} programs taken from the disc", flush=True)
+    return True
+
+
 def main():
     p = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     p.add_argument("backend", type=Path)
@@ -34,28 +58,16 @@ def main():
     if not program:
         print("vu0: unknown boot program, the VU0 programs stay interpreted (slower)")
         return 0
-    first, second, rest, digest, names = GAMES[program]
     folder = a.backend / "games" / a.name / "vu0"
-    files = [folder / f"{n}.bin" for n in names]
-    if all(f.is_file() and hashlib.sha256(f.read_bytes()).hexdigest() == digest for f in files):
+    if ready(folder, program):
         return 0
     with tempfile.TemporaryDirectory(dir=a.backend) as work:
         dump = Path(work).resolve() / "memory.bin"
         subprocess.run([sys.executable, "-B", TOOLS / "probe.py", a.backend, a.name, a.image, Path(work) / "run", "--soft", "--sparse",
                         "--compiled-vu", "--every", "50", "--frames", str(FRAMES)], env={**os.environ, "WRC_PS2_DUMP": str(dump)}, check=True)
-        with dump.open("rb") as f:
-            f.seek(first)
-            block = f.read(SPLIT)
-            f.seek(second)
-            block += f.read(rest)
-    block = block.ljust(SIZE, b"\0")
-    if hashlib.sha256(block).hexdigest() != digest:
-        print("vu0: another edition of this game, the VU0 programs stay interpreted (slower)")
-        return 0
-    folder.mkdir(parents=True, exist_ok=True)
-    for f in files:
-        f.write_bytes(block)
-    print(f"vu0: {len(files)} programs taken from the disc")
+        if not cut(dump, program, folder):
+            print("vu0: another edition of this game, the VU0 programs stay interpreted (slower)")
+            return 0
     return 3
 
 

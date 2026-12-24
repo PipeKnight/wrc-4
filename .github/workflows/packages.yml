@@ -1,0 +1,179 @@
+name: Packages
+# No game data is needed or used.
+on:
+  workflow_dispatch:
+    inputs:
+      version:
+        description: Release version, such as 0.1.0. Leave it empty for a development build. Nothing is published.
+        type: string
+        default: ""
+      macos_runner:
+        description: Apple Silicon runner image
+        type: choice
+        default: macos-26
+        options: [macos-26, macos-15]
+  push:
+    branches: [main]
+    paths: [".github/workflows/packages.yml", "packaging/**", "tools/**", "patches/**", "tests/**", recomplauncher.json, LICENSE]
+
+env:
+  RELEASE_VERSION: ${{ inputs.version }}
+
+concurrency:
+  group: packages-${{ github.ref }}-${{ inputs.version }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  package:
+    strategy:
+      fail-fast: false
+      matrix:
+        # Free macOS 15 machines are scarce. As in my Tourist Trophy port (451f705), macOS 26 builds for macOS 15.
+        os: [windows-2022, ubuntu-24.04, "${{ inputs.macos_runner == 'macos-15' && 'macos-15' || 'macos-26' }}"]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 60
+    env:
+      CXX: clang++
+      MACOSX_DEPLOYMENT_TARGET: "15.0"
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.12"
+      - name: Test the disc reader and the player's options
+        run: python -B -m unittest discover -s tests
+      - name: Check the RecompLauncher profile
+        if: runner.os == 'Linux'
+        run: |
+          python -m pip install jsonschema==4.23.0
+          curl -fsSL --retry 3 https://recomplauncher.com/schema/recomplauncher.json -o "$RUNNER_TEMP/schema.json"
+          python -c 'import json, jsonschema, sys; jsonschema.validate(json.load(open("recomplauncher.json")), json.load(open(sys.argv[1])))' "$RUNNER_TEMP/schema.json"
+      - name: Install build tools (Linux)
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libsdl2-dev ninja-build
+      - name: Install build tools (macOS)
+        if: runner.os == 'macOS'
+        run: |
+          test "$(uname -m)" = arm64
+          command -v ninja || brew install ninja
+          brew list sdl2 >/dev/null 2>&1 || brew install sdl2
+          echo "CMAKE_PREFIX_PATH=$(brew --prefix sdl2)" >> "$GITHUB_ENV"
+      - name: Build the packages and start their entry points
+        run: python -B tools/package.py
+      - name: Unpack the package
+        shell: bash
+        run: |
+          mkdir -p local/check
+          case "$RUNNER_OS" in
+            Windows) python -B tools/launcher_zip.py local/packages/WRC4-Windows-x64.exe local/check/support ;;
+            Linux) tar -xzf local/packages/WRC4-Linux-x64.tar.gz -C local/check
+                   mv local/check/WRC4/support local/check/support ;;
+            macOS) unzip -q local/packages/WRC4-macOS-arm64.zip -d local/check
+                   cp -R local/check/WRC4.app/Contents/Resources local/check/support ;;
+          esac
+      - name: Check that the app runs on macOS 15 (macOS)
+        if: runner.os == 'macOS'
+        run: |
+          mount="$RUNNER_TEMP/wrc-dmg"
+          hdiutil attach -quiet -readonly -nobrowse -mountpoint "$mount" local/packages/WRC4-macOS-arm64.dmg
+          trap 'hdiutil detach -quiet "$mount"' EXIT
+          diff -r "$mount/WRC4.app" local/check/WRC4.app
+          # The entry program is the only compiled file; the player's Mac compiles the rest.
+          compiled=$(find "$mount/WRC4.app" -type f -exec file {} + | grep 'Mach-O' | cut -d: -f1 | sort -u)
+          test "$compiled" = "$mount/WRC4.app/Contents/MacOS/WRC4"
+          test "$(lipo -archs "$compiled")" = arm64
+          otool -l "$compiled" | grep -A4 LC_BUILD_VERSION
+          test "$(otool -l "$compiled" | awk '/LC_BUILD_VERSION/ {found=1} found && $1 == "minos" {print $2; exit}')" = 15.0
+          test "$(plutil -extract LSMinimumSystemVersion raw "$mount/WRC4.app/Contents/Info.plist")" = 15.0
+      - name: Install the player's own build tools (Windows)
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          $tools = "$env:RUNNER_TEMP\wrc-tools"
+          $env:PSModulePath = "$env:SystemRoot\System32\WindowsPowerShell\v1.0\Modules"
+          powershell.exe -NoProfile -ExecutionPolicy RemoteSigned -File local/check/support/portable.ps1 -Dir $tools
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          "$tools\llvm-mingw\bin", "$tools\cmake\bin", "$tools\ninja" | Out-File -Append -Encoding utf8 $env:GITHUB_PATH
+      - name: Build and run the packaged runtime with a made-up program (Linux, macOS)
+        if: runner.os != 'Windows'
+        run: python -B tools/check_package.py local/check/support
+      - name: Build and run the packaged runtime with a made-up program, using the player's Python (Windows)
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          & "$env:RUNNER_TEMP\wrc-tools\python\python.exe" -B tools/check_package.py local/check/support
+      - uses: actions/upload-artifact@v7
+        with:
+          name: WRC4-${{ runner.os }}-${{ runner.arch }}
+          path: local/packages/*
+          if-no-files-found: error
+          compression-level: 0
+          retention-days: 14
+
+  compare:
+    needs: package
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/download-artifact@v8
+        with:
+          pattern: WRC4-*
+          path: local/artifacts
+      - run: python3 -B tools/check_artifacts.py local/artifacts
+
+  # Collects the files of a release and signs where they come from. It creates no release: that is done by hand from its result.
+  release:
+    if: inputs.version != '' && github.ref == 'refs/heads/main'
+    needs: compare
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      attestations: write
+      id-token: write
+    steps:
+      - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
+        with:
+          pattern: WRC4-*
+          path: artifacts
+      - name: Collect the files and their checksums
+        run: |
+          mkdir release
+          cat artifacts/*/SHA256SUMS | sort -k 2 > release/SHA256SUMS
+          find artifacts -type f ! -name SHA256SUMS -exec mv -n -t release {} +
+          cp "docs/RELEASE-$RELEASE_VERSION.md" notes.md
+          cd release
+          sha256sum --strict -c SHA256SUMS
+          test "$(ls | wc -l)" = "$(( $(wc -l < SHA256SUMS) + 1 ))"
+      - id: attestation
+        uses: actions/attest@1e69f48acb82d1966a394da916b4c1698aa569d6
+        with:
+          subject-checksums: release/SHA256SUMS
+      - name: Verify the signature of every file
+        env:
+          GH_TOKEN: ${{ github.token }}
+          BUNDLE: ${{ steps.attestation.outputs.bundle-path }}
+        run: |
+          cp "$BUNDLE" release/provenance.jsonl
+          cut -c 67- release/SHA256SUMS | while read -r file; do
+            gh attestation verify "release/$file" --bundle release/provenance.jsonl --repo "$GITHUB_REPOSITORY" \
+              --signer-workflow "$GITHUB_REPOSITORY/.github/workflows/packages.yml" --source-digest "$GITHUB_SHA"
+          done
+      - uses: actions/upload-artifact@bbbca2ddaa5d8feaa63e36b76fdaad77386f024f
+        with:
+          name: release-${{ inputs.version }}
+          path: |
+            release/*
+            notes.md
+          if-no-files-found: error
+          compression-level: 0
+          retention-days: 30

@@ -170,7 +170,7 @@ roadside. 13,500 frames, 79,626,263,378 cycles. The same frames repeat after a c
 
 **Fixed.**
 - Quick Race stopped at `0x002D5BC0` with "unsupported delay slot": two `blez` in a row to one `jr ra`.
-  [Patch](../patches/ee-dynamic-delay-slot.patch), [synthetic test](../tests/test_delay_chain.py). The `jr` case follows
+  [Patch](../patches/ee-dynamic-delay-slot.patch), [synthetic test](../tests/delay_chain.py). The `jr` case follows
   the recorded `beq` rule and is not confirmed by a console recording.
 - A rebuild seeded with addresses of unpacked code jumped to 0 at frame 50 of a cold boot. `tools/build.sh`
   now clears `entries.txt`. Static translation of packed bytes can still collide with a real entry by chance.

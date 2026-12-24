@@ -1,0 +1,205 @@
+// The Windows entry point: unpacks the support files, installs the pinned build tools on first use and starts tools/desktop.py.
+// Adapted from my Tourist Trophy port.
+using System;
+using System.Collections.Generic;
+using System.Diagnostics;
+using System.IO;
+using System.IO.Compression;
+using System.Reflection;
+using System.Runtime.InteropServices;
+using System.Security.Cryptography;
+using System.Text;
+using System.Text.RegularExpressions;
+using System.Threading;
+using System.Windows.Forms;
+
+[assembly: AssemblyTitle("WRC 4 Recomp")]
+[assembly: AssemblyProduct("WRC 4 Recomp")]
+[assembly: AssemblyDescription("Builds and starts WRC 4 from your own PlayStation 2 disc")]
+[assembly: AssemblyCompany("PipeKnight")]
+[assembly: AssemblyCopyright("Copyright (c) 2026 PipeKnight, MIT licence")]
+[assembly: AssemblyVersion("@NUMBER@.0")]
+[assembly: AssemblyFileVersion("@NUMBER@.0")]
+[assembly: AssemblyInformationalVersion("@VERSION@")]
+
+class Launcher {
+    const string Title = "WRC 4 Recomp";
+
+    [DllImport("kernel32.dll", CharSet = CharSet.Unicode)]
+    static extern uint GetShortPathName(string path, StringBuilder result, uint size);
+
+    // A quick look before anything is downloaded; tools/disc.py does the full check. Returns null for the right disc.
+    static string WrongDisc(string path) {
+        int[,] layouts = {{2048, 0}, {2352, 24}, {2352, 16}, {2336, 8}, {2448, 24}};
+        using (var file = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite)) {
+            var sector = new byte[2048];
+            for (int i = 0; i < layouts.GetLength(0); ++i) {
+                Func<int, string> read = lba => {
+                    file.Position = (long)lba * layouts[i, 0] + layouts[i, 1];
+                    int got = 0, n;
+                    while (got < sector.Length && (n = file.Read(sector, got, sector.Length - got)) > 0) got += n;
+                    return got == sector.Length ? Encoding.ASCII.GetString(sector) : "";
+                };
+                string volume = read(16);
+                if (volume.Length < 6 || volume.Substring(1, 5) != "CD001") continue;
+                // The root directory says where SYSTEM.CNF is; on this disc it can lie behind the big data file.
+                read(16);
+                int root = BitConverter.ToInt32(sector, 158), size = BitConverter.ToInt32(sector, 166), config = -1;
+                for (int part = 0; part < Math.Min(size / 2048, 64) && config < 0; ++part) {
+                    read(root + part);
+                    for (int at = 0; at + 33 < sector.Length && sector[at] > 33 && at + sector[at] <= sector.Length; at += sector[at])
+                        if (sector[at + 32] >= 10 && at + 43 <= sector.Length &&
+                            Encoding.ASCII.GetString(sector, at + 33, 10).ToUpperInvariant() == "SYSTEM.CNF") config = BitConverter.ToInt32(sector, at + 2);
+                }
+                if (config > 0)
+                    if (Regex.IsMatch(read(config), @"BOOT2\s*=\s*cdrom0:\\?SCES_523\.89", RegexOptions.IgnoreCase)) return null;
+                return "This is another disc. Expected WRC 4, Europe, SCES-52389.";
+            }
+        }
+        return "This file is not a PlayStation 2 disc image (.iso).";
+    }
+
+    // CMake reads its own folder as a pattern, so square brackets in the path break it.
+    static string CMakeBin(string portable, string tmp) {
+        string root = Path.Combine(portable, "cmake");
+        if (root.Contains("[")) {
+            var alias = new StringBuilder(32768);
+            uint length = GetShortPathName(root, alias, (uint)alias.Capacity);
+            if (length > 0 && length < alias.Capacity && !alias.ToString().Contains("[")) {
+                root = alias.ToString();
+            } else {
+                string copy = Path.Combine(tmp, "cmake");
+                if (copy.Contains("[")) throw new IOException("CMake needs a TEMP folder without square brackets.");
+                foreach (string file in Directory.EnumerateFiles(root, "*", SearchOption.AllDirectories)) {
+                    string target = Path.Combine(copy, file.Substring(root.Length + 1));
+                    Directory.CreateDirectory(Path.GetDirectoryName(target));
+                    File.Copy(file, target);
+                }
+                root = copy;
+            }
+        }
+        return Path.Combine(root, "bin");
+    }
+
+    static string Quote(string value) {
+        return "\"" + Regex.Replace(value, "(\\\\*)(\"|$)", m =>
+            m.Groups[1].Value + m.Groups[1].Value + (m.Groups[2].Length == 0 ? "" : "\\\"")) + "\"";
+    }
+
+    static int Run(string file, List<string> args) {
+        var start = new ProcessStartInfo(file, String.Join(" ", args.ConvertAll(Quote)));
+        start.UseShellExecute = false;
+        using (var child = Process.Start(start)) {
+            child.WaitForExit();
+            return child.ExitCode;
+        }
+    }
+
+    static int InstallTools(string powershell, string tmp, string portable) {
+        string key;
+        using (var hash = SHA256.Create())
+            key = BitConverter.ToString(hash.ComputeHash(Encoding.UTF8.GetBytes(Path.GetFullPath(portable).ToUpperInvariant())));
+        // Two first starts at once must not unpack into the same folder.
+        using (var gate = new Mutex(false, @"Local\WRC4.Tools." + key)) {
+            try {
+                if (!gate.WaitOne(TimeSpan.FromMinutes(30))) throw new TimeoutException("Another tool installation is still running.");
+            } catch (AbandonedMutexException) {}
+            try {
+                return Run(powershell, new List<string> {"-NoProfile", "-NonInteractive", "-ExecutionPolicy", "RemoteSigned",
+                    "-File", Path.Combine(tmp, "portable.ps1"), "-Dir", portable});
+            } finally {
+                gate.ReleaseMutex();
+            }
+        }
+    }
+
+    static string Option(List<string> args, string name) {
+        int i = args.IndexOf(name);
+        return i >= 0 && i + 1 < args.Count ? args[i + 1] : null;
+    }
+
+    [STAThread]
+    static int Main(string[] command) {
+        var args = new List<string>(command);
+        if (args.Contains("--version")) {
+            Console.WriteLine(Title + " " + Assembly.GetExecutingAssembly()
+                .GetCustomAttribute<AssemblyInformationalVersionAttribute>().InformationalVersion);
+            return 0;
+        }
+        if (args.Contains("--help") || args.Contains("-h")) {
+            Console.WriteLine(Title + " --disc IMAGE [--inspect-disc | --prepare | --direct]");
+            Console.WriteLine("  IMAGE is your own WRC 4 disc (Europe, SCES-52389): .iso");
+            Console.WriteLine("  [--data-dir DIR] [--setup-dir DIR] [--jobs N] [--cpu auto|avx2|sse4.1|sse2] [--frames N] [--no-card]");
+            Console.WriteLine("  [--controls classic|racing-triggers|wheel]");
+            Console.WriteLine("  [--fullscreen] [--size WIDTHxHEIGHT] [--scale auto|1|2|3|4|low-spec] [--vsync on|off]");
+            Console.WriteLine("  [--api auto|dx12|vulkan|software] [--presentation standard|sdl]");
+            return 0;
+        }
+        bool interactive = args.Count == 0;
+        string tmp = Path.Combine(Path.GetTempPath(), "wrc-" + Guid.NewGuid().ToString("N"));
+        try {
+            string data = Option(args, "--data-dir");
+            data = data != null ? Path.GetFullPath(data) : Path.Combine(
+                Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "WRC4Recomp");
+            string remembered = Path.Combine(data, "disc.txt");
+            if (interactive) {  // the disc image of the last time, or ask
+                string image = File.Exists(remembered) ? File.ReadAllText(remembered).Trim() : "";
+                if (!File.Exists(image)) {
+                    using (var dialog = new OpenFileDialog()) {
+                        dialog.Title = "Select your WRC 4 disc image (Europe, SCES-52389)";
+                        dialog.Filter = "PS2 disc image|*.iso";
+                        if (dialog.ShowDialog() != DialogResult.OK) return 0;
+                        image = dialog.FileName;
+                    }
+                }
+                args.AddRange(new[] {"--disc", image});
+            }
+            string disc = Option(args, "--disc");
+            if (disc == null) throw new ArgumentException("Expected --disc IMAGE");
+            string wrong = WrongDisc(disc);
+            if (wrong != null) {
+                if (args.Contains("--prepare")) Console.WriteLine("wrong-input game " + wrong);  // RecompLauncher asks again
+                throw new InvalidDataException(wrong);
+            }
+            if (args.Contains("--inspect-disc")) {
+                Console.WriteLine("SCES-52389");
+                return 0;
+            }
+            if (interactive) {
+                Directory.CreateDirectory(data);
+                File.WriteAllText(remembered, disc);
+            }
+            Directory.CreateDirectory(tmp);
+            using (var resource = Assembly.GetExecutingAssembly().GetManifestResourceStream("Support"))
+            using (var archive = new ZipArchive(resource)) archive.ExtractToDirectory(tmp);
+            Environment.SetEnvironmentVariable("WRC4_DATA", data);
+            string portable = Path.Combine(data, "cache", "portable");
+            if (!args.Contains("--direct")) {
+                string powershell = Path.Combine(Environment.SystemDirectory, @"WindowsPowerShell\v1.0\powershell.exe");
+                // Modules of PowerShell 7 do not load in Windows PowerShell.
+                Environment.SetEnvironmentVariable("PSModulePath", Path.Combine(Path.GetDirectoryName(powershell), "Modules"));
+                int status = InstallTools(powershell, tmp, portable);
+                if (status != 0) throw new InvalidOperationException("The build tools could not be installed; see the messages above.");
+            }
+            string python = Path.Combine(portable, @"python\python.exe");
+            if (!File.Exists(python)) throw new InvalidOperationException("The game is not prepared yet; run --prepare");
+            var path = new List<string>();
+            if (!args.Contains("--direct")) path.Add(CMakeBin(portable, tmp));
+            foreach (string sub in new[] {@"llvm-mingw\bin", "ninja", "python"}) path.Add(Path.Combine(portable, sub));
+            path.Add(Environment.SystemDirectory);
+            Environment.SetEnvironmentVariable("PATH", String.Join(";", path));
+            Environment.SetEnvironmentVariable("CXX", "clang++");
+            args.InsertRange(0, new[] {"-I", "-B", Path.Combine(tmp, @"tools\desktop.py")});
+            int code = Run(python, args);
+            if (code != 0 && interactive) MessageBox.Show("WRC 4 stopped with an error. The console window and the logs folder in\n" +
+                data + "\nsay why.", Title);
+            return code;
+        } catch (Exception e) {
+            Console.Error.WriteLine("Error: " + e.Message);
+            if (interactive) MessageBox.Show(e.Message, Title);
+            return 1;
+        } finally {
+            try { if (Directory.Exists(tmp)) Directory.Delete(tmp, true); } catch (IOException) {} catch (UnauthorizedAccessException) {}
+        }
+    }
+}

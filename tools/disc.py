@@ -1,96 +1,134 @@
-"""Identify a supported disc by SYSTEM.CNF, its boot ELF and its file table.
+"""Identify a WRC 4 disc image and prepare a 2048-byte-sector copy and its boot program.
 
-No image hash is checked: revisions are told apart by contents. Prints JSON.
-usage: disc.py BACKEND IMAGE.iso [--files]
-"""
+The game comes on a DVD, so an image is normally plain and used where it is. An image with raw
+sectors is converted once."""
 import argparse
 import hashlib
 import json
+from pathlib import Path
 import re
 import struct
 import sys
-from pathlib import Path
 
-GAMES = {"SCES-51684": "WRC 3", "SCES-52389": "WRC 4"}
+sys.path.insert(0, str(Path(__file__).resolve().parent))  # the portable Python does not add it
+from game import EDITIONS, PROGRAM, TITLE
+
+# (stride, user data offset) in the order they are tried.
+LAYOUTS = ((2048, 0), (2352, 24), (2352, 16), (2336, 8), (2448, 24))
 
 
-def cnf(text):
-    fields = {}
-    for line in text.splitlines():
-        key, sep, value = line.partition("=")
-        if sep:
-            fields[key.strip().upper()] = value.strip()
-    boot = re.fullmatch(r"cdrom0:[\\/]+([A-Z]{4})_(\d{3})\.(\d{2})(?:;1)?", fields.get("BOOT2", ""), re.I)
+class Disc:
+    def __init__(self, path):
+        self.file = Path(path).open("rb")
+        self.size = Path(path).stat().st_size
+        for self.stride, self.offset in LAYOUTS:
+            if self.sector(16)[:6] == b"\x01CD001":
+                break
+        else:
+            self.file.close()
+            raise ValueError("No ISO 9660 volume in any known sector layout")
+        self.volume = self.sector(16)
+        self.blocks = struct.unpack_from("<I", self.volume, 80)[0]
+        lba, size = struct.unpack_from("<I4xI", self.volume, 156 + 2)
+        self.files = {}
+        self.walk(lba, size, "", 0)
+
+    def sector(self, lba):
+        self.file.seek(lba * self.stride + self.offset)
+        return self.file.read(2048)
+
+    def read(self, lba, size):
+        data = b"".join(self.sector(lba + i) for i in range((size + 2047) // 2048))
+        if len(data) < size:
+            raise ValueError(f"Image truncated at sector {lba}")
+        return data[:size]
+
+    def walk(self, lba, size, prefix, depth):
+        if depth > 8:
+            raise ValueError("Directory loop")
+        data = self.read(lba, size)
+        for base in range(0, size, 2048):
+            pos = base
+            while pos < min(base + 2048, size) and data[pos]:
+                length = data[pos]
+                start, extent = struct.unpack_from("<I4xI", data, pos + 2)
+                flags, n = data[pos + 25], data[pos + 32]
+                name = data[pos + 33:pos + 33 + n]
+                if name not in (b"\0", b"\1"):
+                    text = prefix + name.decode("ascii", "replace").split(";")[0].upper()
+                    if flags & 2:
+                        self.walk(start, extent, text + "/", depth + 1)
+                    else:
+                        self.files[text] = (start, extent)
+                pos += length
+
+    def file_data(self, name):
+        return self.read(*self.files[name])
+
+
+def identify(disc):
+    if "SYSTEM.CNF" not in disc.files:
+        raise ValueError("No SYSTEM.CNF: not a PlayStation 2 game disc")
+    cnf = disc.file_data("SYSTEM.CNF").decode("ascii", "replace")
+    boot = re.search(r"^\s*BOOT2\s*=\s*cdrom0:\\?([^;\s]+)", cnf, re.M | re.I)
     if not boot:
-        raise ValueError(f"No plain PS2 boot program in SYSTEM.CNF: {fields.get('BOOT2')!r}")
-    prefix = boot[1].upper()
-    return {"serial": f"{prefix}-{boot[2]}{boot[3]}", "program": f"{prefix}_{boot[2]}.{boot[3]}",
-            "version": fields.get("VER", "unknown"), "video": fields.get("VMODE", "unknown").upper()}
+        raise ValueError("SYSTEM.CNF has no BOOT2 program")
+    program = boot[1].replace("\\", "/").upper()
+    serial = re.fullmatch(r"([A-Z]{4})_(\d{3})\.(\d{2})", program)
+    serial = "-".join((serial[1], serial[2] + serial[3])) if serial else None
+    if serial not in EDITIONS:
+        raise ValueError(f"Expected {TITLE} {', '.join(EDITIONS)}; found {serial or program}")
+    elf = disc.file_data(program)
+    if elf[:4] != b"\x7fELF":
+        raise ValueError(f"{program} is not an ELF program")
+    fields = {k.upper(): v for k, v in re.findall(r"^\s*(\w+)\s*=\s*(\S+)", cnf, re.M)}
+    return serial, program, elf, fields
 
 
-def segments(elf):
-    if len(elf) < 52 or elf[:7] != b"\x7fELF\x01\x01\x01" or struct.unpack_from("<HH", elf, 16) != (2, 8):
-        raise ValueError("The boot program is not a little-endian MIPS executable")
-    entry, start = struct.unpack_from("<II", elf, 24)
-    count = struct.unpack_from("<H", elf, 44)[0]
-    out = []
-    for i in range(count):
-        kind, offset, base, _, size, memory, flags = struct.unpack_from("<7I", elf, start + 32 * i)
-        if kind == 1:
-            if offset + size > len(elf):
-                raise ValueError("Truncated EE load segment")
-            out.append([f"{base:#010x}", size, memory, flags])
-    return f"{entry:#010x}", out
+def known(elf):
+    """Addresses in the unpacked game (tools/vu0.py) belong to one version of the program."""
+    if hashlib.sha256(elf).hexdigest() != PROGRAM:
+        raise ValueError("This is another version of the game, or its program was changed. Only the original disc is supported")
 
 
-def inspect(image):
-    files = {name.upper(): (sector, length) for name, _, sector, length in image.files()}
-
-    def read(name, limit):
-        sector, length = files[name]
-        if not 0 < length <= limit:
-            raise ValueError(f"{name} has an unexpected length")
-        image.file.seek(sector * 2048)
-        data = image.file.read(length)
-        if len(data) != length:
-            raise ValueError(f"{name} is truncated")
-        return data
-
-    if "SYSTEM.CNF" not in files:
-        raise ValueError("The disc has no SYSTEM.CNF")
-    result = cnf(read("SYSTEM.CNF", 4096).decode("latin-1"))
-    if result["program"] not in files:
-        raise ValueError(f"The disc has no {result['program']}")
-    elf = read(result["program"], 32 << 20)
-    result["entry"], result["segments"] = segments(elf)
-    result["elf_bytes"] = len(elf)
-    result["elf_sha256"] = hashlib.sha256(elf).hexdigest()
-    result["game"] = GAMES.get(result["serial"])
-    beyond = [n for n, (s, l) in files.items() if s * 2048 + l > image.size]
-    result["truncated_files"] = beyond
-    table = "".join(f"{n} {l}\n" for n, (s, l) in sorted(files.items()))
-    result["file_count"] = len(files)
-    result["file_table_sha256"] = hashlib.sha256(table.encode()).hexdigest()
-    return result, files
+def prepare(disc, game, path, image=None):
+    """Write the boot program and the disc's description; convert raw sectors to IMAGE. Returns the image the runner reads."""
+    serial, program, elf, fields = identify(disc)
+    game.mkdir(parents=True, exist_ok=True)
+    (game / program).write_bytes(elf)
+    if disc.stride == 2048:
+        image = path.resolve()
+    else:
+        image = image or game / "disc.iso"
+        part = image.with_suffix(".part")
+        with part.open("wb") as out:
+            for lba in range(disc.blocks):
+                data = disc.sector(lba)
+                if len(data) != 2048:
+                    raise ValueError(f"Image truncated at sector {lba} of {disc.blocks}")
+                out.write(data)
+        part.replace(image)
+    info = {"serial": serial, "program": program, "video": EDITIONS[serial],
+            "system_cnf": fields, "elf_sha256": hashlib.sha256(elf).hexdigest(), "elf_size": len(elf),
+            "sector_layout": [disc.stride, disc.offset], "volume_sectors": disc.blocks,
+            "image_sectors": disc.size / disc.stride, "files": len(disc.files), "image": str(image)}
+    (game / "disc.json").write_text(json.dumps(info, indent=2) + "\n")
+    (game / "files.txt").write_text("".join(
+        f"{lba:8} {size:10} {name}\n" for name, (lba, size) in sorted(disc.files.items(), key=lambda f: f[1])))
+    return info
 
 
 def main():
-    parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("backend", type=Path)
-    parser.add_argument("iso", type=Path)
-    parser.add_argument("--files", action="store_true")
-    args = parser.parse_args()
-    sys.path.insert(0, str(args.backend.resolve() / "scripts"))
-    from disc import Image
-    image = Image(args.iso)
-    with image.file:
-        result, files = inspect(image)
-    print(json.dumps(result, indent=1))
-    if args.files:
-        for name, (sector, length) in sorted(files.items(), key=lambda f: f[1]):
-            print(f"{sector:>8} {length:>11} {name}")
-    if not result["game"] or result["truncated_files"]:
-        raise SystemExit("Not a complete disc of a supported game")
+    p = argparse.ArgumentParser(description=__doc__)
+    p.add_argument("image", type=Path)
+    p.add_argument("game", type=Path, nargs="?", help="output directory; only identify when omitted")
+    args = p.parse_args()
+    try:
+        disc = Disc(args.image)
+        info = prepare(disc, args.game, args.image) if args.game else dict(zip(("serial", "program"), identify(disc)))
+    except ValueError as error:
+        raise SystemExit(f"{TITLE}: {error}")
+    print(json.dumps(info, indent=2))
 
 
 if __name__ == "__main__":

@@ -1,0 +1,80 @@
+"""Test the tools inside an unpacked player package without any game data.
+
+A tiny made-up PlayStation 2 program is translated, compiled with the complete runner and run: headless at 50 Hz, then twice in a
+window on SDL's dummy screen, where the second start must reuse the vector programs the first one compiled."""
+import argparse
+import os
+from pathlib import Path
+import re
+import shutil
+import struct
+import subprocess
+import sys
+import tempfile
+
+
+def fixture():
+    """Store 0x5AA5 at 0x101000, send a small vector program to VIF1 and wait. From the Tourist Trophy port's check_runtime.py."""
+    words = [0x3C080010, 0x34095AA5, 0xAD091000, 0x3C0B1000]
+    for offset in range(0x100, 0x150, 16):
+        words.extend((0x790A0000 | offset, 0x7D6A5000))
+    words.extend((0x1000FFFF, 0))
+    nop = (0x8000033C, 0x000002FF)
+    vif = (0, 0, 0, 0x4A070000, 0x42010003, nop[1], *nop, nop[0], 0x400002FF,
+           *nop, 0x1002002A, nop[1], 0x48000800, nop[1], *nop, 0x14000000, 0)
+    code = struct.pack("<16I", *words).ljust(0x100, b"\0") + struct.pack("<20I", *vif)
+    entry = 0x100000
+    header = struct.pack("<16sHHIIIIIHHHHHH", b"\x7fELF\x01\x01\x01", 2, 8, 1, entry, 52, 0, 0, 52, 32, 1, 0, 0, 0)
+    return (header + struct.pack("<8I", 1, 0x100, entry, entry, len(code), len(code), 5, 0x100)).ljust(0x100, b"\0") + code
+
+
+def main():
+    p = argparse.ArgumentParser(description=__doc__)
+    p.add_argument("support", type=Path, help="the support folder of an unpacked package")
+    p.add_argument("--jobs", type=int, default=3)
+    args = p.parse_args()
+    support = args.support.resolve()
+    if not (support / "runtime.zip").is_file():
+        raise SystemExit("The package has no runtime.zip")
+    sys.path.insert(0, str(support / "tools"))
+    import backend
+    import desktop
+    assert backend.ROOT == support
+    with tempfile.TemporaryDirectory(prefix="no disc [test] ", dir=support.parent) as temp:
+        work = Path(temp)
+        (work / "game").mkdir()
+        program = work / "game/TEST.ELF"
+        program.write_bytes(fixture())
+        (work / "game/disc.json").write_text('{"program": "TEST.ELF"}')
+        subprocess.run([sys.executable, "-I", "-B", support / "tools/build.py", "--work", work, "--downloads", support.parent / "downloads",
+                        "--jobs", str(args.jobs), "--cpu", "auto"], check=True)
+        compiler = shutil.which(os.environ.get("CXX", "clang++"))
+        env = desktop.environment(work, compiler, "software")
+        env.update(PS2_PEEK="101000,4", SDL_VIDEODRIVER="dummy", SDL_AUDIODRIVER="dummy", PS2_SDL_RENDERER="1", PS2_VU_LIVE_DELAY_MS="300")
+        (work / "vu").mkdir()
+        logs = {}
+        for name, frames, options in (("headless", 50, []), ("window", 2, ["--window"]), ("window again", 2, ["--window"])):
+            if name == "window":
+                shutil.rmtree(work / "vu")
+            log = work / f"{name}.log"
+            with log.open("wb") as stream:
+                code = subprocess.run([work / desktop.RUNNER, program, "--pal", "--frames", str(frames), "--no-record", "--game-dir", work,
+                                       "--quick-dir", work, *options], env=env, cwd=work, stdout=stream, stderr=subprocess.STDOUT,
+                                      timeout=300).returncode
+            logs[name] = log.read_text(errors="replace")
+            if code or "[peek] 00101000: 00005AA5" not in logs[name] or f"stopped after {frames} frames" not in logs[name]:
+                raise SystemExit(f"{name}: exit {code}\n{logs[name][-4000:]}")
+        built = sum(int(n) for n in re.findall(r"\] (\d+) new vector programs compiled in ", logs["window"]))
+        loaded = re.search(r"\] loaded (\d+) compiled vector programs from ", logs["window again"])
+        if not built or not loaded or int(loaded[1]) != built or "new vector programs compiled" in logs["window again"]:
+            raise SystemExit(f"Vector programs were not reused:\n{logs['window again'][-4000:]}")
+        print(f"Package: runner built and run at 50 Hz and in a window; {built} vector programs compiled once and reused")
+        subprocess.run(["cmake", "--build", work / "build", "-j", str(args.jobs), "--target", "ps2padtest"], check=True)
+        for layout in ("classic", "racing-triggers", "wheel"):
+            subprocess.run([work / ("build/ps2padtest" + desktop.EXE)], cwd=work, check=True, timeout=120, stdout=subprocess.DEVNULL,
+                           env=dict(env, PS2_PAD_PROFILE=layout))
+        print("Package: controller tests passed for the classic, racing trigger and wheel layouts")
+
+
+if __name__ == "__main__":
+    main()

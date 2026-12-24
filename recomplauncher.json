@@ -1,0 +1,88 @@
+{
+  "$schema": "https://recomplauncher.com/schema/recomplauncher.json",
+  "format": 1,
+  "name": "WRC 4 Recomp",
+  "repo": "PipeKnight/wrc-4",
+  "inputs": [
+    {
+      "id": "game",
+      "label": "Your PS2 disc image (ISO): WRC 4, Europe (SCES-52389)",
+      "formats": [
+        {
+          "type": "file",
+          "extensions": ["iso"]
+        }
+      ],
+      "check": {
+        "iso9660": "SCES_523.89",
+        "ids": ["SCES-52389"]
+      }
+    }
+  ],
+  "prepare": {
+    "program": ["WRC4-Windows-x64.exe", "WRC4-Linux-x64.AppImage", "AppRun", "WRC4.app"],
+    "args": [
+      "--prepare",
+      "--disc",
+      "{input:game}",
+      "--data-dir",
+      "{data}",
+      "--setup-dir",
+      "{data}/cache/setup"
+    ],
+    "label": "Translate and compile the game from your disc"
+  },
+  "start": {
+    "program": ["WRC4-Windows-x64.exe", "WRC4-Linux-x64.AppImage", "AppRun", "WRC4.app"],
+    "args": [
+      "--direct",
+      "--disc",
+      "{input:game}",
+      "--data-dir",
+      "{data}",
+      "--setup-dir",
+      "{data}/cache/setup"
+    ]
+  },
+  "settings": [
+    {
+      "id": "display",
+      "label": "Display mode",
+      "in": "args",
+      "choices": [
+        {"label": "Windowed", "args": []},
+        {"label": "Fullscreen", "args": ["--fullscreen"]}
+      ]
+    },
+    {
+      "id": "render-scale",
+      "label": "Internal resolution",
+      "in": "args",
+      "choices": [
+        {"label": "As set in the game's F1 menu", "args": []},
+        {"label": "Native PS2", "args": ["--scale", "1"]},
+        {"label": "2x", "args": ["--scale", "2"]}
+      ]
+    },
+    {
+      "id": "controller-layout",
+      "label": "Controller layout",
+      "in": "args",
+      "choices": [
+        {"label": "Classic", "args": ["--controls", "classic"]},
+        {"label": "Racing triggers", "args": ["--controls", "racing-triggers"]}
+      ]
+    }
+  ],
+  "saves": [
+    "{data}/WRC4.ps2",
+    "{data}/keys.ini"
+  ],
+  "folders": {
+    "logs": [
+      {
+        "path": "{data}/logs"
+      }
+    ]
+  }
+}
