@@ -12,6 +12,10 @@ Measured on an otherwise idle machine, E-cores only, RTX 4000 SFF, picture drawn
 | Crowd, 1× | 8 / 2 | 25.6 / 28.7 ms | 31 / 23 fps | 19.5 / 18.4 ms |
 | Crowd, 2× | 8 / 2 | 33.1 / 36.6 ms | 24 / 20 fps | 25.6 / 26.0 ms |
 
+These figures (24 December, 11:08) include a cost no player has: without a screen SDL draws every picture again on the processor,
+on the graphics thread. `tools/perf.py` now switches that off (`PS2_NO_SDL_PICTURE=1`), which works only in builds with
+`no-sdl-picture.patch`. Later figures compare with this table only when taken with `--sdl-picture`.
+
 Emulation takes 16–18 ms, VU1 8–17 ms. A profile of the same engine in WRC 3 shows all VU0 programs interpreted, most of the VU1
 thread's time in memory copies, and 130,000 shapes per frame.
 

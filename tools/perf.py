@@ -79,6 +79,8 @@ def measure(rows):
 
 
 class Bench:
+    sdl_picture = False
+
     def __init__(self, backend, frames):
         self.c = json.loads((ROOT / "tests/perf.json").read_text())
         port = backend.resolve()
@@ -115,6 +117,8 @@ class Bench:
         else:
             env.update(PS2_GPU_BACKEND="vulkan", PS2_SCALE=str(scale), PS2_AUTO_SCALE="0", PS2_NO_LIMIT="1",
                        PS2_FRAME_LOG="frames.txt", SDL_VIDEODRIVER="dummy", SDL_AUDIODRIVER="dummy")
+            if not self.sdl_picture:
+                env["PS2_NO_SDL_PICTURE"] = "1"  # without a screen SDL would draw every picture again on the processor
             command += ["--frames", str(end), "--window", "--game-dir", folder, "--quick-dir", folder, "--no-record"]
         with (folder / "run.log").open("wb") as log:
             process = subprocess.Popen([str(c) for c in command], cwd=folder, env=env, stdout=log, stderr=subprocess.STDOUT,
@@ -204,8 +208,10 @@ def main():
     p.add_argument("--scales", type=int, nargs="+", default=[1, 2])
     p.add_argument("--prepare", action="store_true")
     p.add_argument("--verify", action="store_true")
+    p.add_argument("--sdl-picture", action="store_true", help="also let SDL draw the picture, as builds without no-sdl-picture.patch always do")
     a = p.parse_args()
     b = Bench(a.backend, a.frames)
+    b.sdl_picture = a.sdl_picture
     if a.verify:
         b.verify()
     elif a.prepare:
