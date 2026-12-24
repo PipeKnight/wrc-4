@@ -11,3 +11,8 @@ chmod +x scripts/*.sh  # zipfile drops the mode bits
 # The boot program is packed. Addresses the runner learned from unpacked code must not seed the static pass.
 rm -f "games/$name/entries.txt"
 PS2_JOBS=${PS2_JOBS:-6} bash scripts/port.sh "$name" "$iso" --native-only "$@"
+# The first vector unit's programs come out of the finished build (tools/vu0.py); a second pass compiles them in.
+code=0; python3 -B "$root/tools/vu0.py" "$backend" "$name" "$iso" || code=$?
+[ "$code" = 0 ] && exit 0
+[ "$code" = 3 ] || exit "$code"
+PS2_JOBS=${PS2_JOBS:-6} bash scripts/port.sh "$name" "$iso" --native-only "$@"

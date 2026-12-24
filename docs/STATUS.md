@@ -1,5 +1,18 @@
 # WRC 4 — status
 
+## 2026-12-24 · VU0 programs compiled, taken from the player's disc
+
+The runner compiles VU1 programs while playing but interpreted every VU0 program. The game keeps three of them in one 4 KiB block;
+its code calls no other start address (VCALLMS). The block cannot be read from the disc because the boot program is packed.
+`tools/build.sh` therefore builds once, starts the disc for 60 frames without a window, cuts the block out of main memory
+([vu0.py](../tools/vu0.py), checked by SHA-256) and builds again with the programs in. Another edition of the game keeps the
+interpreter and says so.
+
+- `PS2_VU0_VERIFY=1`, both timing scenes: 2,951,562 calls, all compiled, 0 differences from the interpreter.
+- Same pictures and cycle counts as interpreted in all 15 captures of both timing scenes; same pictures in power-on through the loaded replay (132 captures).
+- Build from scratch in an empty folder: the same three programs, the same pictures.
+- At the stage start the emulation thread needs 19 instead of 25 ms per frame (single runs, machine shared).
+
 ## 2026-12-24 · Deferred kicks stay on
 
 `vu-kick-store.patch` delays a kick only when the next instruction pair stores to memory. With that rule alone
