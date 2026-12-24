@@ -1,5 +1,16 @@
 # WRC 4 — status
 
+## 2026-12-24 · Championship: save, full restart, second stage; the times add up
+
+- **Save.** The game writes the championship to the card after the repair menu that follows a stage. Before that, "Continue Game" stays
+  grey after a restart.
+- **Restart.** Cold boot, Championship, Continue Game: back before Monte Carlo SS2 Sigale.
+- **SS2 Sigale**, 10.4 km, start line to finish with pad input only: **09:11.72**, 14th and last ([368 captures](../tests/monte-carlo-ss2.sha256),
+  0 misses, at most 3.2 m off the path). Splits 1:32.16, 1:41.10, 2:02.58, 1:54.48 and 2:01.40 add up; leader 5:15.05 + 3:56.67 too.
+- **Rally standings: 17:32.74 = 8:21.02 + 9:11.72.** All ten rivals whose times of both stages were on screen add up to the hundredth.
+
+Build before the shared fixes, software renderer. A third stage and the end of a rally were not played.
+
 ## 2026-12-24 · Speed with compiled VU0 programs
 
 Otherwise idle machine, E-cores only, RTX 4000 SFF, without SDL's own picture, 494 frames per run (`tools/perf.py`). Full speed is
