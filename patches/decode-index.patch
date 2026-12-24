@@ -15,7 +15,7 @@ diff --git a/runtime/src/gs/gpu/decode_index.hpp b/runtime/src/gs/gpu/decode_ind
 new file mode 100644
 --- /dev/null
 +++ b/runtime/src/gs/gpu/decode_index.hpp
-@@ -0,0 +1,41 @@
+@@ -0,0 +1,46 @@
 +#pragma once
 +#include <algorithm>
 +#include <cstddef>
@@ -46,55 +46,45 @@ new file mode 100644
 +        while (size < setups * 2) size *= 2;
 +        slots.assign(size, kNone);
 +    }
-+    // The set-up with the same texture, or kNone and the slot where insert() can put this one.
-+    std::uint32_t find(const std::uint32_t *setups, std::size_t stride, const std::uint32_t *w, std::uint32_t &slot) const {
-+        const std::uint32_t mask = static_cast<std::uint32_t>(slots.size() - 1);
-+        for (slot = hash(w) & mask;; slot = (slot + 1) & mask) {
-+            const std::uint32_t i = slots[slot];
-+            if (i == kNone || same(setups + i * stride, w)) return i;
-+        }
++    // The set-up with the same texture, or kNone.
++    std::uint32_t find(const std::uint32_t *setups, std::size_t stride, const std::uint32_t *w) const {
++        return slots[slot_of(setups, stride, w)];
 +    }
-+    void insert(std::uint32_t slot, std::uint32_t setup) { slots[slot] = setup; }
++    void add(const std::uint32_t *setups, std::size_t stride, std::uint32_t setup) {
++        std::uint32_t &at = slots[slot_of(setups, stride, setups + setup * stride)];
++        if (at == kNone) at = setup;  // the first one stays, as in a search from the front
++    }
++    std::uint32_t slot_of(const std::uint32_t *setups, std::size_t stride, const std::uint32_t *w) const {
++        const std::uint32_t mask = static_cast<std::uint32_t>(slots.size() - 1);
++        std::uint32_t slot = hash(w) & mask;
++        while (slots[slot] != kNone && !same(setups + slots[slot] * stride, w)) slot = (slot + 1) & mask;
++        return slot;
++    }
 +};
 +}
 diff --git a/runtime/src/gs/gpu/gpu.cpp b/runtime/src/gs/gpu/gpu.cpp
 --- a/runtime/src/gs/gpu/gpu.cpp
 +++ b/runtime/src/gs/gpu/gpu.cpp
-@@ -2,6 +2,7 @@
- #include "gpu.hpp"
+@@ -3,6 +3,7 @@
  #include "hwdraw.hpp"
  #include "overlay.hpp"
-+#include "decode_index.hpp"
  #include "setup.hpp"
++#include "decode_index.hpp"
  #include "tiles.hpp"
  #include "ps2/first_present.hpp"
-@@ -2583,7 +2584,6 @@ struct Decode {
-     std::uint32_t setup, offset, words;
- };
- std::vector<Decode> g_decodes;   // the decodes this batch dispatches
--std::vector<Decode> g_assigned;  // every decoded texture a setup of this batch reads, dispatched or kept, for setups that share it
- std::vector<double> g_setup_taps;  // per setup of the batch: pixels in the boxes of its shapes (plan_decodes, filled when first asked)
- 
- // The top bit is a tag in the draw setup only. The cache keeps untagged offsets.
-@@ -2660,7 +2660,6 @@ static std::uint32_t road_joins(std::uint32_t prims) {
- void plan_decodes(std::uint32_t prims) {
-     Batch &b = g_batch;
-     g_decodes.clear();
--    g_assigned.clear();
-     g_setup_taps.clear();
-     const std::uint32_t setups = static_cast<std::uint32_t>(b.setups.size() / kSetupWords);
-     const auto ensure_setup_taps = [&] {
-@@ -2715,7 +2714,8 @@ void plan_decodes(std::uint32_t prims) {
+ #include "ps2/hitch.hpp"
+@@ -2715,7 +2716,9 @@ void plan_decodes(std::uint32_t prims) {
          (b.setups[0] & textured_bilinear) == textured_bilinear;
      if (!big && !large_sprite && !(cache && g_dec_small)) return;
      ++g_dec_batch;
 -    static const int kKey[] = {12, 13, 14, 15, 16, 17, 20, 22};
 +    static DecodeIndex index;
 +    index.reset(setups);
++    std::size_t indexed = 0;
      for (std::uint32_t i = 0; i < setups; ++i) {
          std::uint32_t *w = b.setups.data() + i * kSetupWords;
          if (!(w[0] & 2u) || w[24] != 0xFFFFFFFFu) continue;
-@@ -2724,18 +2724,11 @@ void plan_decodes(std::uint32_t prims) {
+@@ -2724,18 +2727,11 @@ void plan_decodes(std::uint32_t prims) {
          const auto inside = [](std::uint32_t mode, std::uint32_t region, std::uint32_t size) { return mode < 2 || ((region & 0x3FFu) < (1u << size) && (region >> 16) < (1u << size)); };
          // every set-up checks its own clamp or repeat region against the texture, also one that would share a decode (it reads past it otherwise)
          if (!inside(mu, w[18], tw) || !inside(mv, w[19], th)) continue;
@@ -108,8 +98,8 @@ diff --git a/runtime/src/gs/gpu/gpu.cpp b/runtime/src/gs/gpu/gpu.cpp
 -                shared = true;
 -                break;
 -            }
-+        std::uint32_t slot;
-+        if (const std::uint32_t at = index.find(b.setups.data(), kSetupWords, w, slot); at != DecodeIndex::kNone) {
++        for (; indexed < g_assigned.size(); ++indexed) index.add(b.setups.data(), kSetupWords, g_assigned[indexed].setup);
++        if (const std::uint32_t at = index.find(b.setups.data(), kSetupWords, w); at != DecodeIndex::kNone) {
 +            w[24] = b.setups.data()[at * kSetupWords + 24];
 +            continue;
          }
@@ -117,33 +107,6 @@ diff --git a/runtime/src/gs/gpu/gpu.cpp b/runtime/src/gs/gpu/gpu.cpp
          const std::uint32_t words = 1u << (tw + th);
          // Shared decodes may be sampled with different wrap modes. Only the
          // texture format and dimensions determine whether it gets levels.
-@@ -2775,7 +2768,7 @@ void plan_decodes(std::uint32_t prims) {
-                     found->used = g_serial;
-                     found->batch = g_dec_batch;
-                     w[24] = found->offset | (found->order > tw + th ? kFiltered : 0u);
--                    g_assigned.push_back({i, w[24], words});
-+                    index.insert(slot, i);
-                     continue;
-                 }
-                 if (!big) continue;
-@@ -2801,7 +2794,7 @@ void plan_decodes(std::uint32_t prims) {
-                     g_dec_count.decoded_words += words;
-                     w[24] = offset | (mip ? kFiltered : 0u);
-                     g_decodes.push_back({i, w[24], words});
--                    g_assigned.push_back({i, w[24], words});
-+                    index.insert(slot, i);
-                     continue;
-                 }
-                 ++g_dec_count.refused;
-@@ -2821,7 +2814,7 @@ void plan_decodes(std::uint32_t prims) {
-         g_dec_count.picture_words += words;
-         w[24] = (kCachedWords + g_decoded_used) | (mip ? kFiltered : 0u);
-         g_decodes.push_back({i, w[24], words});
--        g_assigned.push_back({i, w[24], words});
-+        index.insert(slot, i);
-         g_decoded_used += reserved;
-     }
- }
 diff --git a/tests/decode_index.cpp b/tests/decode_index.cpp
 new file mode 100644
 --- /dev/null
@@ -175,10 +138,10 @@ new file mode 100644
 +        index.reset(setups);
 +        for (std::uint32_t i = 0; i < setups; ++i) {
 +            const std::uint32_t *w = words.data() + i * kStride;
-+            std::uint32_t want = DecodeIndex::kNone, slot;
++            std::uint32_t want = DecodeIndex::kNone;
 +            for (std::uint32_t at : known)
 +                if (DecodeIndex::same(words.data() + at * kStride, w)) { want = at; break; }
-+            const std::uint32_t got = index.find(words.data(), kStride, w, slot);
++            const std::uint32_t got = index.find(words.data(), kStride, w);
 +            if (got != want) {
 +                std::printf("batch %d setup %u: %u instead of %u\n", batch, i, got, want);
 +                return 1;
@@ -187,7 +150,7 @@ new file mode 100644
 +            shared += want != DecodeIndex::kNone;
 +            if (want == DecodeIndex::kNone && rng() % 4) {  // some textures are not decoded and are asked for again
 +                known.push_back(i);
-+                index.insert(slot, i);
++                index.add(words.data(), kStride, i);
 +            }
 +        }
 +    }
