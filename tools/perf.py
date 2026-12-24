@@ -3,7 +3,7 @@
 usage: perf.py [--prepare | --verify]
 Scenes, states and recorded pad input come from tests/perf.json. --prepare fills the code caches in local/perf-cache (slow, any
 time); --verify replays each scene in software and compares its captures with the drive it was cut from. The plain call measures. It
-means something only while nothing else uses the machine: the coordinator runs it. Every measured run follows an unmeasured one of
+means something only while nothing else uses the machine. Every measured run follows an unmeasured one of
 the same scene and scale. A run that compiled or interpreted code fails; a run the queue paused is repeated. Drawing is uncapped
 into SDL's dummy video driver, so presenting to a real screen is left out. Method: Bomberman Kart's tools/perf.py (a322477), processor
 time per thread after The Fast and the Furious's (9ff67a9).
@@ -106,7 +106,7 @@ class Bench:
                    PS2_VU_LIVE_DRAIN="1", PS2_VU_CXX=shutil.which("clang++-18") or "clang++", PS2_VU_DEFER_XGKICK="1",
                    PS2_LANGUAGE="1", PS2_NO_LOG_COPY="1")
         command = [self.runner, next(p for p in (self.game / "disc").iterdir() if p.name == self.c["program"]), "--disc",
-                   Path(self.c["image"]).expanduser(), "--pal", "--load-state", (ROOT / s["state"]).resolve(strict=True),
+                   (ROOT / self.c["image"]).resolve(strict=True), "--pal", "--load-state", (ROOT / s["state"]).resolve(strict=True),
                    "--misses", "misses.txt", *pad(ROOT / s["inputs"], first, end)]
         if soft:
             env.update(PS2_GS="soft", PS2_TEST_DRAW_EVERY=str(soft))

@@ -4,7 +4,7 @@
 set -euo pipefail
 root=$(cd "$(dirname "$0")/.." && pwd); name=$1 iso=$2; shift 2
 backend=${WRC_BACKEND:-$root/local/backend}  # another directory leaves a running build alone
-python3 -B "$root/tools/backend.py" "$backend" --downloads "${PS2_DOWNLOADS:-$HOME/recomp/cache/downloads}"
+python3 -B "$root/tools/backend.py" "$backend" --downloads "${PS2_DOWNLOADS:-$root/local/downloads}"
 python3 -B "$root/tools/disc.py" "$backend" "$iso"
 cd "$backend"
 chmod +x scripts/*.sh  # zipfile drops the mode bits

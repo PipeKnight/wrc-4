@@ -1,7 +1,7 @@
 {
  "name": "wrc-4-v100",
  "program": "SCES_523.89",
- "image": "~/recomp/discs/wrc-4/image/orig/wrc4.iso",
+ "image": "local/disc.iso",
  "scenes": {
   "start": {
    "state": "local/qa/start-1/checkpoint.state",
