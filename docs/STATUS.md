@@ -1,5 +1,12 @@
 # WRC 4 — status
 
+## 2026-12-24 · Deferred kicks stay on
+
+`vu-kick-store.patch` delays a kick only when the next instruction pair stores to memory. With that rule alone
+(`PS2_VU_DEFER_XGKICK=0`) streaks of torn geometry cross both timing scenes; with the game's setting `1` they are gone. The two
+settings differ in all 9 captures; in the worst one 42 % of the pixels are off by more than 16 of 255. Compiled and interpreted
+vector code agree bit for bit under the store rule, so the compiler is not the cause. Both patches stay, the setting stays `1`.
+
 ## 2026-12-24 · Speed on slow cores: over budget
 
 Measured on an otherwise idle machine, E-cores only, RTX 4000 SFF, picture drawn to SDL's dummy screen, build before the shared fixes
