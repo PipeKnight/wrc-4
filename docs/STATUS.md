@@ -1,12 +1,24 @@
 # WRC 4 — status
 
+## 2026-12-24 · Finishes an 11.4 km gravel stage
+
+Quick Race, Greece SS3 Drosohori 2, start line to finish with pad input only (`tools/pilot.py`): **10:48.00**, target 06:46.49.
+Two parts joined by a saved state (frames 12301–17300 and 17301–48000), software renderer, 0 misses; from 17301 on drawn
+only around captures ([307 captures](../tests/drosohori-finish.sha256)). Not repeated yet. The clock had run about
+79 s before the car moved, which is why the first sector is slow.
+
+- **Splits agree with the result table.** Sectors 03:15.76, 01:53.16, 01:59.50, 01:53.40, 01:46.18 add up to the
+  times shown on the road, 03:15.76, 05:08.92, 07:08.42, 09:01.82 and 10:48.00. The gap +04:01.51 is right too.
+- **Steering.** The car stayed within 5.6 m of the stage path.
+- **Sound.** 614 s recorded: one gap of 16 ms, almost no clipping, both channels equal (correlation 1.00). Not listened to.
+
 ## 2026-12-24 · Profile survives a restart; stage path found
 
 - **Reload.** A new process from power-on with the card written on 23 December opens the main menu with "Current Profile
   aaaaa" and does not ask for a new profile; Quick Race then starts ([26 captures](../tests/profile-reload.sha256),
   software renderer).
 - **Stage path.** Same layout as WRC 3. Drosohori 2: 2,280 points, 11,362 m, descriptor `0x14755DC`; the body matrix lies at
-  `0x1877410`. The shared `tools/pilot.py` follows it; the drive to the finish is still running.
+  `0x1877410`. The shared `tools/pilot.py` follows it.
 - The stage clock is correct here: 0.20 s per 10 frames.
 
 ## 2026-12-23 · v1.00 drives a gravel stage
