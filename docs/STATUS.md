@@ -10,6 +10,12 @@ only around captures ([307 captures](../tests/drosohori-finish.sha256)). Not rep
 - **Splits agree with the result table.** Sectors 03:15.76, 01:53.16, 01:59.50, 01:53.40, 01:46.18 add up to the
   times shown on the road, 03:15.76, 05:08.92, 07:08.42, 09:01.82 and 10:48.00. The gap +04:01.51 is right too.
 - **Steering.** The car stayed within 5.6 m of the stage path.
+- **Pace notes.** Icons set beside the corners of the path (`tools/notes.py`), one picture every 100 frames: none contradicts
+  the side or the severity of its corner. Bends that pass between two pictures are not covered.
+- **Deferred kick and car models.** `PS2_VU_DEFER_XGKICK` 0 and 1 from the same states and input, software renderer,
+  interpreted vector code; service area (frames 4300, 4500, 4700) and start line (12350) looked at. With 0 stretched
+  polygons cover the scene; with 1 they are gone and no body panel is missing. The switch stays on. The shading of the
+  bodywork differs a little between the two; reflections of the stray polygons would explain it, not proven.
 - **Sound.** 614 s recorded: one gap of 16 ms, almost no clipping, both channels equal (correlation 1.00). Not listened to.
 
 ## 2026-12-24 · Profile survives a restart; stage path found
