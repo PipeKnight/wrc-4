@@ -1,0 +1,21 @@
+{
+ "name": "wrc-4-v100",
+ "program": "SCES_523.89",
+ "image": "~/recomp/discs/wrc-4/image/orig/wrc4.iso",
+ "scenes": {
+  "start": {
+   "state": "local/qa/start-1/checkpoint.state",
+   "first": 12300,
+   "inputs": "tests/perf-start.inputs",
+   "every": 50,
+   "reference": "local/qa/soft-1/SHA256SUMS"
+  },
+  "crowd": {
+   "state": "local/qa/perf-crowd/checkpoint.state",
+   "first": 40150,
+   "inputs": "tests/perf-crowd.inputs",
+   "every": 100,
+   "reference": "local/qa/finish-1/SHA256SUMS"
+  }
+ }
+}
