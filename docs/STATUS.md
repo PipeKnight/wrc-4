@@ -1,5 +1,43 @@
 # WRC 4 — status
 
+## 2026-12-24 · Speed on slow cores: over budget
+
+Measured on an otherwise idle machine, E-cores only, RTX 4000 SFF, picture drawn to SDL's dummy screen, build before the shared fixes
+(`tools/perf.py`, 494 frames per run). The budget is 20 ms at 50 Hz, so the game does not reach full speed there.
+
+| Scene, scale | Cores | Median frame | 1 % low | Graphics thread |
+| --- | --- | --- | --- | --- |
+| Start, 1× | 8 / 2 | 31.5 / 35.6 ms | 27 / 21 fps | 26.2 / 24.8 ms |
+| Start, 2× | 8 / 2 | 42.6 / 47.4 ms | 20 / 17 fps | 36.6 / 34.4 ms |
+| Crowd, 1× | 8 / 2 | 25.6 / 28.7 ms | 31 / 23 fps | 19.5 / 18.4 ms |
+| Crowd, 2× | 8 / 2 | 33.1 / 36.6 ms | 24 / 20 fps | 25.6 / 26.0 ms |
+
+Emulation takes 16–18 ms, VU1 8–17 ms. A profile of the same engine in WRC 3 shows all VU0 programs interpreted, most of the VU1
+thread's time in memory copies, and 130,000 shapes per frame.
+
+## 2026-12-24 · First championship stage with rivals
+
+Championship, WRC Professional, Subaru Impreza, P. Solberg: Monte Carlo SS1 Prunières (11.5 km, tarmac with snow) from start line to
+finish with pad input only, **08:21.02**, 14th and last ([349 captures](../tests/monte-carlo-ss1.sha256), 0 misses, at most
+3.1 m off the path).
+
+- Splits 1:39.90, 1:35.68, 1:45.56, 1:36.74 and 1:43.14 add up to 8:21.02; leader 4:46.14 + gap 3:34.88 gives the same.
+
+## 2026-12-24 · Shared fixes of the sibling projects taken over
+
+30 more patches at the end of [order.txt](../patches/order.txt): sound (reverb state, jitter, resume, quick menu), window and
+first picture, pad (shoulders under trigger layout, load, focus), vector unit, state files, SSE4.1, held textures. Square and
+Triangle had no key on the keyboard; they are now B and Z. `iop-start-args` copies the start arguments of an IOP thread to its stack, after
+ps2-native-recomp 9b54f04f by ripsnort (MIT). `decode-index` is new: a table instead of a linear search for shared texture
+decodes, 121,134 random look-ups equal the old search.
+
+- **Pictures.** Stage start (10 captures) and cold boot with replay load (132 captures) repeat with a largest difference of 8 of
+  255 at the start. In WRC 3, which has the same patches, `texel-rounding` alone explains such changes; not separated here.
+- **Self-tests** (`tools/selftest.sh`): saved reverb step sample-exact, 108 IOP thread checks, pad 79 (classic), 90 (racing
+  triggers) and 22 (wheel), 0 failed.
+- Not taken: `pad-pedal-range` and multitap (not examined for this game). Achievements: the patch lies in the folder but was
+  never applied, so there are none.
+
 ## 2026-12-24 · The refused 0xD1700-byte allocation is harmless
 
 - **Who asks.** `IOP_SNDM.IRX`, in its sample loader (`0x3434` in the module). It first asks for one buffer of the sample's

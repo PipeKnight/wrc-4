@@ -1,0 +1,51 @@
+diff --git a/runtime/src/iop/libs.cpp b/runtime/src/iop/libs.cpp
+--- a/runtime/src/iop/libs.cpp
++++ b/runtime/src/iop/libs.cpp
+@@ -455,7 +455,18 @@ void install_thbase() {
+         c.r[2] = 0;
+     };
+     def("thbase", 6, "StartThread", [start](Cpu &c) { start(c, 0); });
+-    def("thbase", 7, "StartThreadArgs", [start](Cpu &c) { start(c, arg(c, 2)); });
++    // StartThreadArgs(thid, args, argp) copies the argument bytes onto the target thread's stack, so the caller can reuse its
++    // buffer before that thread runs. From ps2-native-recomp 9b54f04f by ripsnort (MIT), after ps2sdk's thbase.c.
++    def("thbase", 7, "StartThreadArgs", [start](Cpu &c) {
++        const std::uint32_t args = arg(c, 1), argp = arg(c, 2), aligned = (args + 7u) & ~7u;
++        Thread *t = thread(static_cast<int>(arg(c, 0)));
++        const bool copies = t && t->status == kDormant && args > 0 && argp != 0 && args < t->stack_size && aligned + 0x10u <= t->stack_size;
++        const std::uint32_t copy = copies ? ((t->stack + t->stack_size) & ~7u) - aligned : args > 0 ? argp : 0u;
++        if (copies)
++            for (std::uint32_t i = 0; i < args; ++i) write8(copy + i, read8(argp + i));
++        start(c, copy);
++        if (copies && c.r[2] == 0) t->context.r[29] = copy - 0x10u;
++    });
+     def("thbase", 8, "ExitThread", [](Cpu &c) { exit_current_thread(c, false); });
+     def("thbase", 9, "ExitDeleteThread", [](Cpu &c) { exit_current_thread(c, true); });
+     auto terminate = [](Cpu &c) {
+diff --git a/tests/iop_thbase.cpp b/tests/iop_thbase.cpp
+--- a/tests/iop_thbase.cpp
++++ b/tests/iop_thbase.cpp
+@@ -241,6 +241,24 @@ int main() {
+     run();
+     check_eq(status(W), kernel::kDormant, "the restarted worker consumes the signal and exits");
+ 
++    // 7 StartThreadArgs: copies the argument bytes onto the target thread's stack before the caller reuses the buffer
++    const int C1 = kernel::create_thread(spin, 0x1000, 40, 0, 0, 0);
++    const int C2 = kernel::create_thread(spin, 0x1000, 40, 0, 0, 0);
++    const std::uint32_t arg_buf = g_scratch + 0x300;
++    iop::set_ram32(arg_buf, 0x11112222u);
++    check_eq(th(7, static_cast<std::uint32_t>(C1), 4, arg_buf), 0, "StartThreadArgs C1 returns 0");
++    iop::set_ram32(arg_buf, 0x33334444u);
++    check_eq(th(7, static_cast<std::uint32_t>(C2), 4, arg_buf), 0, "StartThreadArgs C2 returns 0");
++    iop::set_ram32(arg_buf, 0x99999999u);
++    const auto *t1 = kernel::thread(C1);
++    const auto *t2 = kernel::thread(C2);
++    check_eq(t1->context.r[4], 4, "StartThreadArgs C1 passes args size in a0");
++    check(t1->context.r[5] != arg_buf && t1->context.r[5] >= t1->stack && t1->context.r[5] < t1->stack + t1->stack_size,
++          "StartThreadArgs C1 points a1 at a copy on C1's stack");
++    check_eq(iop::ram32(t1->context.r[5]), 0x11112222u, "StartThreadArgs C1 preserved its copied argument");
++    check_eq(t1->context.r[29], t1->context.r[5] - 0x10u, "StartThreadArgs C1 leaves 16-byte ABI arg area below copy");
++    check_eq(iop::ram32(t2->context.r[5]), 0x33334444u, "StartThreadArgs C2 preserved its own copied argument");
++
+     std::printf("thbase: %d checks, %d failed\n", checks, failed);
+     return failed ? 1 : 0;
+ }

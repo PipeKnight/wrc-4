@@ -1,0 +1,194 @@
+diff --git a/host/pad_test.cpp b/host/pad_test.cpp
+--- a/host/pad_test.cpp
++++ b/host/pad_test.cpp
+@@ -293,10 +293,10 @@ int main() {
+     }
+ 
+     set_up_pad(0);
+-    tt_test_keys[SDL_SCANCODE_B] = tt_test_keys[SDL_SCANCODE_A] = 1;
++    tt_test_keys[SDL_SCANCODE_E] = tt_test_keys[SDL_SCANCODE_A] = 1;
+     pump();
+-    const auto brake = poll_state(0);
+-    check(buttons(brake) == 0x8000 && brake[16] == 255 && brake[7] < 128, "keyboard brake and steering");
++    const auto held = poll_state(0);
++    check(buttons(held) == 0x2000 && held[14] == 255 && held[7] < 128, "keyboard circle and steering");
+     auto focus = [](Uint8 event) {
+         SDL_Event e{};
+         e.type = SDL_WINDOWEVENT;
+@@ -306,19 +306,15 @@ int main() {
+     };
+     focus(SDL_WINDOWEVENT_FOCUS_LOST);
+     const auto lost = poll_state(0);
+-    check(!buttons(lost) && !lost[16] && lost[7] == 128, "focus loss releases brake and steering");
++    check(!buttons(lost) && !lost[14] && lost[7] == 128, "focus loss releases button and steering");
+     focus(SDL_WINDOWEVENT_FOCUS_GAINED);
+-    check(!buttons(poll_state(0)), "held brake stays blocked on refocus");
+-    tt_test_keys[SDL_SCANCODE_B] = tt_test_keys[SDL_SCANCODE_A] = 0;
++    check(!buttons(poll_state(0)), "held button stays blocked on refocus");
++    tt_test_keys[SDL_SCANCODE_E] = tt_test_keys[SDL_SCANCODE_A] = 0;
+     pump();
+     tt_test_keys[SDL_SCANCODE_SPACE] = 1;
+     pump();
+     check(buttons(poll_state(0)) == 0x4000 && poll_state(0)[15] == 255, "keyboard throttle after release");
+     tt_test_keys[SDL_SCANCODE_SPACE] = 0;
+-    tt_test_keys[SDL_SCANCODE_Z] = 1;
+-    pump();
+-    check(buttons(poll_state(0)) == 0x1000, "keyboard triangle");
+-    tt_test_keys[SDL_SCANCODE_Z] = 0;
+     pump();
+     std::printf("controller A plugged in\n");
+     plug(0);
+@@ -360,11 +356,13 @@ int main() {
+     // until it is closed, and pressing Guide again closes it
+     check(buttons(poll_state(0)) == 0, "Guide/Xbox/PS button: no PS2 button (it has none; it opens the quick menu)");
+     button(0, SDL_CONTROLLER_BUTTON_GUIDE, false);
+-    button(0, SDL_CONTROLLER_BUTTON_A, true);
++    // A selects Resume and B backs out. Probe suppression with a non-menu button.
++    button(0, SDL_CONTROLLER_BUTTON_X, true);
+     check(buttons(poll_state(0)) == 0, "quick menu open: the game gets no button");
+-    button(0, SDL_CONTROLLER_BUTTON_A, false);
+-    button(0, SDL_CONTROLLER_BUTTON_GUIDE, true);
+-    button(0, SDL_CONTROLLER_BUTTON_GUIDE, false);
++    button(0, SDL_CONTROLLER_BUTTON_X, false);
++    // SDL can coalesce rapid Guide events. Back out with Circle instead.
++    button(0, SDL_CONTROLLER_BUTTON_B, true);
++    button(0, SDL_CONTROLLER_BUTTON_B, false);
+ 
+     const char *profile = SDL_getenv("PS2_PAD_PROFILE");
+     const bool racing = profile && std::string(profile) == "racing-triggers";
+@@ -442,6 +440,21 @@ int main() {
+         check(poll_state(0)[byte] == 0, "released trigger returns to zero after a button swap");
+     }
+     edit_pad();
++    tap(SDL_CONTROLLER_BUTTON_A);
++    for (int i = 0; i < 4; ++i) tap(SDL_CONTROLLER_BUTTON_DPAD_DOWN);
++    tap(SDL_CONTROLLER_BUTTON_A);
++    tap(SDL_CONTROLLER_BUTTON_START);
++    button(0, SDL_CONTROLLER_BUTTON_LEFTSHOULDER, true);
++    check(buttons(poll_state(0)) == (1 << 13), "left shoulder swapped to Circle");
++    button(0, SDL_CONTROLLER_BUTTON_LEFTSHOULDER, false);
++    if (racing) {
++        button(0, SDL_CONTROLLER_BUTTON_BACK, true);
++        button(0, SDL_CONTROLLER_BUTTON_LEFTSHOULDER, true);
++        check(buttons(poll_state(0)) == (1 << 8), "physical Back + LB still sends L2 after swap");
++        button(0, SDL_CONTROLLER_BUTTON_LEFTSHOULDER, false);
++        button(0, SDL_CONTROLLER_BUTTON_BACK, false);
++    }
++    edit_pad();
+     tap(SDL_CONTROLLER_BUTTON_DPAD_UP);
+     tap(SDL_CONTROLLER_BUTTON_DPAD_UP);
+     tap(SDL_CONTROLLER_BUTTON_A);
+@@ -474,6 +487,33 @@ int main() {
+         check(ok, "%-14s from full left/up to full right/down:%s (expected 00 40 80 C0 FF, the others stay 80)", s.name, seen.c_str());
+     }
+ 
++    if (racing) {
++        // Keep throttle and brake pressure independent of the original shoulder actions.
++        for (const auto &[bumper, bit, index] : {
++                 std::tuple{SDL_CONTROLLER_BUTTON_LEFTSHOULDER, 8, 19},
++                 std::tuple{SDL_CONTROLLER_BUTTON_RIGHTSHOULDER, 9, 20}}) {
++            trigger(0, SDL_CONTROLLER_AXIS_TRIGGERRIGHT, 16384);
++            button(0, SDL_CONTROLLER_BUTTON_BACK, true);
++            button(0, bumper, true);
++            const auto chord = poll_state(0);
++            check(buttons(chord) == ((1u << bit) | (1u << 14)) && chord[index] == 255 &&
++                  std::abs(chord[15] - 127) <= 2, "Back + bumper sends pressure on bit %d while driving", bit);
++            button(0, SDL_CONTROLLER_BUTTON_BACK, false);
++            check(buttons(poll_state(0)) == ((1u << bit) | (1u << 14)), "Back released first keeps bit %d", bit);
++            button(0, bumper, false);
++            trigger(0, SDL_CONTROLLER_AXIS_TRIGGERRIGHT, 0);
++            check(buttons(poll_state(0)) == 0, "no delayed Select or shift after bit %d", bit);
++        }
++        button(0, SDL_CONTROLLER_BUTTON_BACK, true);
++        button(0, SDL_CONTROLLER_BUTTON_RIGHTSHOULDER, true);
++        button(0, SDL_CONTROLLER_BUTTON_RIGHTSHOULDER, false);
++        SDL_Delay(325);
++        pump();
++        check(buttons(poll_state(0)) == 0, "releasing RB first consumes held Back");
++        button(0, SDL_CONTROLLER_BUTTON_BACK, false);
++        check(buttons(poll_state(0)) == 0, "no delayed Select after releasing Back last");
++    }
++
+     std::printf("rumble\n");
+     {
+         poll_state(0, 1, 0xC0);
+diff --git a/host/window.cpp b/host/window.cpp
+--- a/host/window.cpp
++++ b/host/window.cpp
+@@ -98,14 +98,10 @@ constexpr PadBinding kPadButtons[] = {
+ };
+ 
+ // Do not remap Start, Select, D-pad or trigger axes. The menu uses raw SDL events.
+-std::uint16_t gamepad_buttons(SDL_GameController *pad, const keymap::PadButtons &layout) {
+-    std::uint16_t bits = 0;
+-    for (int i = 0; i < static_cast<int>(std::size(kPadButtons)); ++i) {
+-        const auto button = kPadButtons[i].button;
+-        if (button == SDL_CONTROLLER_BUTTON_BACK || !SDL_GameControllerGetButton(pad, button)) continue;
+-        const int mapped = i < keymap::PadButtons::count ? layout.assignment[i] : i;
+-        bits |= kPadButtons[mapped].mask;
+-    }
++std::uint16_t gamepad_buttons(std::uint16_t physical, const keymap::PadButtons &layout) {
++    std::uint16_t bits = physical & ~(kCross | kCircle | kSquare | kTriangle | kL1 | kR1 | kL3 | kR3);
++    for (int i = 0; i < layout.count; ++i)
++        if (physical & kPadButtons[i].mask) bits |= kPadButtons[layout.assignment[i]].mask;
+     return bits;
+ }
+ 
+@@ -833,27 +829,44 @@ void poll_port(int port) {
+     std::uint8_t l2 = 0xFF, r2 = 0xFF;
+     std::uint8_t lx = 0x80, ly = 0x80, rx = 0x80, ry = 0x80;
+     if (port == 0) read_keyboard(pressed, lx, ly, rx, ry);
+-    if (pad) {
+-        pressed |= gamepad_buttons(pad, g_keys.pad);
+-        // Select, then Start opens the quick menu, and the game must get neither. So the game gets this Select late: once it has been
+-        // held for 300 ms without Start, or as a short press when it is let go without Start. (Start first and then Select would
+-        // already have reached the game: the way is Select first.) A Select of the keyboard (Tab) is not held back.
+-        static Uint32 select_since[2] = {}, select_tap_until[2] = {};
+-        static bool select_combo[2] = {};
+-        const bool sel = SDL_GameControllerGetButton(pad, SDL_CONTROLLER_BUTTON_BACK), st = SDL_GameControllerGetButton(pad, SDL_CONTROLLER_BUTTON_START);
++    // The trigger layout moves L2 and R2 to Back + bumper. Keep keyboard bits independent.
++    static Uint32 select_since[2] = {}, select_tap_until[2] = {};
++    static bool select_combo[2] = {};
++    static std::uint16_t shifted[2] = {};
++    if (!pad) {
++        select_since[port] = select_tap_until[port] = 0;
++        select_combo[port] = false;
++        shifted[port] = 0;
++    } else {
++        std::uint16_t physical = 0;
++        for (const PadBinding &b : kPadButtons)
++            if (b.button != SDL_CONTROLLER_BUTTON_BACK && SDL_GameControllerGetButton(pad, b.button)) physical |= b.mask;
++        const bool sel = SDL_GameControllerGetButton(pad, SDL_CONTROLLER_BUTTON_BACK);
++        const bool st = (physical & kStart) != 0;
+         const Uint32 now = SDL_GetTicks();
+-        bool select_to_game = false;
++        // Latch the bumper until it is released, even when Back comes up first.
++        shifted[port] &= physical;
+         if (sel) {
+             if (!select_since[port]) select_since[port] = now ? now : 1;
+-            if (st) select_combo[port] = true;
+-            select_to_game = !select_combo[port] && now - select_since[port] >= 300;
++            const bool pending = !now || now - select_since[port] < 300;
++            if (triggers && !st && (pending || select_combo[port]))
++                shifted[port] |= physical & (kL1 | kR1);
++            if (st || shifted[port]) {
++                select_combo[port] = true;
++                select_tap_until[port] = 0;
++            }
++            if (!select_combo[port] && !pending) physical |= kSelect;
++            if (st) physical &= ~kStart;
+         } else {
+             if (select_since[port] && !select_combo[port]) select_tap_until[port] = now + 80;
+             select_since[port] = 0;
+             select_combo[port] = false;
+         }
+-        if (select_to_game || static_cast<Sint32>(select_tap_until[port] - now) > 0) pressed |= kSelect;
+-        if (sel && st) pressed &= ~kStart;
++        if (select_tap_until[port] && static_cast<Sint32>(select_tap_until[port] - now) > 0) physical |= kSelect;
++        else select_tap_until[port] = 0;
++        if (shifted[port] & kL1) physical |= kL2;
++        if (shifted[port] & kR1) physical |= kR2;
++        pressed |= gamepad_buttons(physical & ~shifted[port], g_keys.pad);
+         const auto trigger = [&](SDL_GameControllerAxis a, std::uint16_t bit, std::uint8_t &pressure) {
+             const int v = SDL_GameControllerGetAxis(pad, a);
+             if (v <= 2000 || (pressed & bit)) return;

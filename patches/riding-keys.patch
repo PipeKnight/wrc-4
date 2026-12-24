@@ -1,0 +1,33 @@
+diff --git a/host/keymap.cpp b/host/keymap.cpp
+--- a/host/keymap.cpp
++++ b/host/keymap.cpp
+@@ -184,8 +184,8 @@ Config defaults() {
+     set(RightUp, {SDL_SCANCODE_I}), set(RightDown, {SDL_SCANCODE_K}), set(RightLeft, {SDL_SCANCODE_J}), set(RightRight, {SDL_SCANCODE_L});
+     set(Cross, {SDL_SCANCODE_SPACE, SDL_SCANCODE_RETURN, SDL_SCANCODE_KP_ENTER});
+     set(Circle, {SDL_SCANCODE_E, kMouseMiddle});
+-    set(Square, {kMouseLeft});
+-    set(Triangle, {kMouseRight});
++    set(Square, {SDL_SCANCODE_B, kMouseLeft});
++    set(Triangle, {SDL_SCANCODE_Z, kMouseRight});
+     set(L1, {SDL_SCANCODE_LSHIFT, kMouseX2});
+     set(R1, {SDL_SCANCODE_F});
+     set(L2, {SDL_SCANCODE_Q});
+diff --git a/host/pad_test.cpp b/host/pad_test.cpp
+--- a/host/pad_test.cpp
++++ b/host/pad_test.cpp
+@@ -316,6 +316,15 @@ int main() {
+     check(buttons(poll_state(0)) == 0x4000 && poll_state(0)[15] == 255, "keyboard throttle after release");
+     tt_test_keys[SDL_SCANCODE_SPACE] = 0;
+     pump();
++    tt_test_keys[SDL_SCANCODE_B] = 1;
++    pump();
++    check(buttons(poll_state(0)) == 0x8000 && poll_state(0)[16] == 255, "keyboard square");
++    tt_test_keys[SDL_SCANCODE_B] = 0;
++    tt_test_keys[SDL_SCANCODE_Z] = 1;
++    pump();
++    check(buttons(poll_state(0)) == 0x1000, "keyboard triangle");
++    tt_test_keys[SDL_SCANCODE_Z] = 0;
++    pump();
+     std::printf("controller A plugged in\n");
+     plug(0);
+     pump();

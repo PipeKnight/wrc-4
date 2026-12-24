@@ -1,0 +1,49 @@
+diff --git a/runtime/src/gs/gpu/gs.wgsl b/runtime/src/gs/gpu/gs.wgsl
+--- a/runtime/src/gs/gpu/gs.wgsl
++++ b/runtime/src/gs/gpu/gs.wgsl
+@@ -1870,6 +1870,11 @@ fn shade_at(p: u32, s: Setup, x: i32, y: i32, k: u32, px: f32, py: f32) {
+             let t1 = vertex_tex(p, 1u);
+             let t2 = vertex_tex(p, 2u);
+             var t = weighted4(t0, t1, t2, w0, w1, w2);
++            if (has(s, F_FST)) {
++                // to 1/4096 texel: a hair below a whole texel reads the one before it (raster.cpp, triangle)
++                t.x = floor(t.x * 256.0 + 0.5) / 256.0;
++                t.y = floor(t.y * 256.0 + 0.5) / 256.0;
++            }
+             t.w = bary1(t0.w, t1.w, t2.w, w1, w2);
+             axis = af_axis(s, tz, t, t0, t1, t2, vec2<f32>(y2 - y0, y0 - y1) * inv, vec2<f32>(x0 - x2, x1 - x0) * inv);
+             at = Attr(c.x, c.y, c.z, c.w, t.x, t.y, t.z, t.w, tz);
+diff --git a/runtime/src/gs/gpu/hwdraw.wgsl b/runtime/src/gs/gpu/hwdraw.wgsl
+--- a/runtime/src/gs/gpu/hwdraw.wgsl
++++ b/runtime/src/gs/gpu/hwdraw.wgsl
+@@ -288,8 +288,9 @@ fn shade(in: VOut) -> Shaded {
+         var u: f32;
+         var vv: f32;
+         if ((flags & F_FST) != 0u) {
+-            u = in.st.x / 16.0;
+-            vv = in.st.y / 16.0;
++            // to 1/4096 texel: a hair below a whole texel reads the one before it (raster.cpp, triangle)
++            u = floor(in.st.x * 256.0 + 0.5) / 4096.0;
++            vv = floor(in.st.y * 256.0 + 0.5) / 4096.0;
+         } else {
+             var q = in.st.z;
+             if (q == 0.0) {
+diff --git a/runtime/src/gs/raster.cpp b/runtime/src/gs/raster.cpp
+--- a/runtime/src/gs/raster.cpp
++++ b/runtime/src/gs/raster.cpp
+@@ -525,7 +525,14 @@ void triangle(const Setup &s, const Vertex *v) {
+             const float w0 = e0 * inv;
+             const float w1 = e1 * inv;
+             const float w2 = 1.0f - w0 - w1;
+-            plot(s, x, y, lerp3(a0, a1, a2, w0, w1, w2));
++            Attr at = lerp3(a0, a1, a2, w0, w1, w2);
++            if (s.fst) {
++                // The weights add up to 1 only nearly, so a row that starts at texel 112 came out as 111.99999 and read the texel
++                // before it: dots from the neighbour on the texture sheet along a piece's first row or column. Round to 1/4096 texel.
++                at.s = std::floor(at.s * 256.0f + 0.5f) / 256.0f;
++                at.t = std::floor(at.t * 256.0f + 0.5f) / 256.0f;
++            }
++            plot(s, x, y, at);
+         }
+     }
+ }

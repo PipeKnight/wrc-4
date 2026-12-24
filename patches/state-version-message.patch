@@ -1,0 +1,14 @@
+diff --git a/runtime/src/system.cpp b/runtime/src/system.cpp
+--- a/runtime/src/system.cpp
++++ b/runtime/src/system.cpp
+@@ -646,7 +646,9 @@ void machine_state(state::Stream &s) {
+     // 10 adds the picture pace's last picture and a hold that is due (kernel.cpp, ps2/pace.hpp).
+     // 11 preserves a VU0 program waiting for a VI write from the EE.
+     // 12 restores the previous reverb step for the first stereo sample after load.
+-    if (version != kStateVersion && !(s.loading() && (version >= 4 && version < kStateVersion))) throw std::runtime_error("state file from another version");
++    if (version < 4 || version > kStateVersion)
++        throw std::runtime_error(std::string("this state was saved by ") + (version < 4 ? "too old a" : "a newer") + " build of the program (state version " +
++                                 std::to_string(version) + "; this build reads 4 to " + std::to_string(kStateVersion) + ")");
+     s.set_version(version);
+     s.tag("ee");
+     s.pod(g_cpu);

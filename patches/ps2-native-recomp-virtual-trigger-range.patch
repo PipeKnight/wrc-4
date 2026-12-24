@@ -1,0 +1,12 @@
+diff --git a/host/pad_test.cpp b/host/pad_test.cpp
+--- a/host/pad_test.cpp
++++ b/host/pad_test.cpp
+@@ -376,7 +376,7 @@ int main() {
+             const bool down = value > 2000;
+             const int want = down ? std::max(1, value * 255 / 32767) : 0;
+             const int got = a[index];
+-            check(buttons(a) == (down ? (1u << bit) : 0u) && std::abs(got - want) <= 2, "%s at %5d: %s, pressure %3d (expected about %d)", name, value,
++            check(buttons(a) == (down ? (1u << bit) : 0u) && (value == 32767 ? got == 255 : std::abs(got - want) <= 2), "%s at %5d: %s, pressure %3d (expected about %d)", name, value,
+                   (buttons(a) >> bit) & 1u ? "pressed" : "not pressed", got, want);
+         }
+         trigger(0, sdl, 0);

@@ -1,0 +1,16 @@
+diff --git a/runtime/src/quick_keys.inc b/runtime/src/quick_keys.inc
+--- a/runtime/src/quick_keys.inc
++++ b/runtime/src/quick_keys.inc
+@@ -645,7 +645,11 @@ bool load() {
+     const fs::path file = all.back();
+     std::vector<std::uint8_t> data;
+     if (!read_whole(file, data) || !looks_like_state(data)) {
+-        notice(4, "The newest quick save cannot be used: " + os::utf8(file.filename()));
++        std::uint32_t version = 0;
++        if (data.size() >= sizeof kStateMagic + sizeof version && std::memcmp(data.data(), kStateMagic, sizeof kStateMagic) == 0)
++            std::memcpy(&version, data.data() + sizeof kStateMagic, sizeof version);
++        notice(4, std::string(version > kStateVersion ? "The newest quick save needs a newer version of the program: " : "The newest quick save cannot be used: ") +
++                      os::utf8(file.filename()));
+         return false;
+     }
+     // What the machine is now, so a load that fails half way (a bug, not a damaged file: that was checked above) can be undone.

@@ -1,0 +1,224 @@
+diff --git a/host/stretch.cpp b/host/stretch.cpp
+--- a/host/stretch.cpp
++++ b/host/stretch.cpp
+@@ -59,6 +59,7 @@ void Stretcher::publish_keep() {
+ 
+ void Stretcher::flush() {
+     read_ = static_cast<std::int64_t>(head());
++    earliest_ = read_;
+     stretching_ = false;
+     pend_pos_ = pend_len_ = 0;
+     publish_keep();
+@@ -109,7 +110,7 @@ bool Stretcher::step(double tempo) {
+     // starvation, search the available part of the window while the producer
+     // catches up. The nominal position and the oldest retained sample still
+     // bound the search, even if the device continues after the game stops.
+-    const std::int64_t lo = std::max<std::int64_t>(0, nom - kSeek);
++    const std::int64_t lo = std::max(earliest_, nom - kSeek);
+     const std::int64_t hi = std::min(nom + kSeek, head - 2 * kHop);
+     if (hi < lo || cont_ + kHop > head) return false;
+ 
+@@ -299,6 +300,22 @@ void SoundPipe::frame(double now) {
+     frame_gap_.store(longest, std::memory_order_relaxed);
+ }
+ 
++void SoundPipe::rewind(double now) {
++    // Both endpoints are stopped here. A deferred flush could also erase
++    // samples from the new timeline produced before the next callback.
++    flush_.store(false, std::memory_order_relaxed);
++    const double before = stretcher_.position();
++    stretcher_.flush();
++    position_.store(stretcher_.position(), std::memory_order_relaxed);
++    reset_cadence();
++    level_ms_ = -1.0;
++    starved_ = config_.stretch;
++    fade_in_ = true;
++    prime_until_ = now + 0.120;
++    std::lock_guard<std::mutex> lock(stats_mutex_);
++    stats_.discarded += stretcher_.position() - before;
++}
++
+ // ---- device thread
+ 
+ double SoundPipe::choose_tempo(double now, double waiting_ms) {
+@@ -362,7 +379,15 @@ void SoundPipe::render(std::int16_t *out, std::size_t frames, double now, void (
+             fade_in_ = true;
+         }
+     }
+-    if (menu_hold_.load(std::memory_order_acquire)) {
++    const bool held = menu_hold_.load(std::memory_order_acquire);
++    if (!held && prime_until_ >= 0.0) {
++        if (now >= prime_until_ || queued_ms() >= std::min(config_.pace_ms, 80.0)) prime_until_ = -1.0;
++        else {
++            std::lock_guard<std::mutex> lock(stats_mutex_);
++            stats_.priming += frames;
++        }
++    }
++    if (held || prime_until_ >= 0.0) {
+         // Preserve the queue, playback position and genuine starvation counters.
+         // Leave the device and UI tones running and keep the heard tap in time.
+         std::fill_n(out, frames * 2, std::int16_t{0});
+diff --git a/host/stretch.hpp b/host/stretch.hpp
+--- a/host/stretch.hpp
++++ b/host/stretch.hpp
+@@ -57,6 +57,7 @@ private:
+     std::atomic<std::uint64_t> head_{0}, keep_{0};  // written by the producer / the consumer: what the consumer may still read
+     // consumer only
+     std::int64_t read_ = 0;       // plain copying: the next frame to play
++    std::int64_t earliest_ = 0;   // never search across a discontinuity
+     bool stretching_ = false;
+     double nom_ = 0.0;            // stretching: the nominal read position
+     std::int64_t cont_ = 0;       // stretching: where the sound of the last step goes on by itself
+@@ -85,6 +86,7 @@ struct PipeStats {
+     double slowest = 1.0;                   // slowest tempo asked for
+     double first = -1.0, last = -1.0;       // device time of the first sound and of the latest block
+     double discarded = 0;                   // queued game frames skipped by a flush
++    std::uint64_t priming = 0;               // device frames waiting for new sound after a quick load
+ };
+ 
+ // A copy of what the device thread plays, for the dump files; the emulation thread takes it away.
+@@ -126,6 +128,8 @@ public:
+     void hold_menu_audio(bool held) { menu_hold_.store(held, std::memory_order_release); }
+     // Drop what is waiting (a state was loaded); the device thread does it before its next block.
+     void flush() { flush_.store(true, std::memory_order_relaxed); }
++    // Producer only, with the audio callback locked out.
++    void rewind(double now);
+ 
+     // ---- device thread. Fills `frames` frames. `overlay` (may be null) is applied to the whole block, before the taps see it.
+     void render(std::int16_t *out, std::size_t frames, double now, void (*overlay)(std::int16_t *, std::size_t) = nullptr);
+@@ -171,6 +175,7 @@ private:
+ 
+     // device thread only
+     double level_ms_ = -1.0, last_render_ = -1.0;
++    double prime_until_ = -1.0;
+     bool starved_ = true, playing_ = false, fade_in_ = false, prev_complete_ = false, last_live_ = false;
+     std::int16_t last_[2] = {0, 0};
+     double first_ = -1.0;
+diff --git a/host/window.cpp b/host/window.cpp
+--- a/host/window.cpp
++++ b/host/window.cpp
+@@ -1407,7 +1407,6 @@ void show_notice() {
+                 menu_paint(false);
+             }
+         }
+-        if (n.kind == 2 && g_pipe) g_pipe->flush();  // the sound from before the load (the tone comes on top of the game's sound, so it stays)
+         if (g_beep_on && n.kind > 0) g_beep_request = n.kind;
+         refresh_title();
+     } else if (!g_notice_text.empty() && static_cast<Sint32>(SDL_GetTicks() - g_notice_until) >= 0) {
+@@ -2123,6 +2122,9 @@ void finish_audio() {
+         std::fprintf(stderr, "[audio] the device got %.2f s of sound in %.2f s; the queue ran dry %llu times (about %.2f s of silence in between), %llu samples dropped\n",
+                      static_cast<double>(s.pushed) / 48000.0, wall, static_cast<unsigned long long>(s.dry), static_cast<double>(s.silence) / 48000.0,
+                      static_cast<unsigned long long>(s.dropped));
++        if (s.priming)
++            std::fprintf(stderr, "[audio] %.3f s of device callbacks priming after quick load\n",
++                         static_cast<double>(s.priming) / 48000.0);
+         if (s.discarded > 0.0)
+             std::fprintf(stderr, "[audio] discarded %.3f s of queued audio on reset\n", s.discarded / 48000.0);
+         if (g_pipe->config().stretch)
+@@ -2277,6 +2279,21 @@ bool open_window(bool fullscreen) {
+         else
+             SDL_PauseAudioDevice(g_audio, 0);
+         ps2::set_audio_sink(queue_audio);
++        ps2::set_quick_audio([](ps2::QuickAudio event) {
++            if (event == ps2::QuickAudio::hold) {
++                g_pipe->hold_menu_audio(true);
++                return;
++            }
++            if (event == ps2::QuickAudio::rewind) {
++                SDL_LockAudioDevice(g_audio);
++                g_pipe->rewind(audio_seconds());
++                SDL_UnlockAudioDevice(g_audio);
++            } else {
++                g_pipe->reset_cadence();
++            }
++            g_last = 0;
++            g_pipe->hold_menu_audio(false);
++        });
+     } else {
+         std::fprintf(stderr, "[audio] no sound device: %s\n", SDL_GetError());
+     }
+diff --git a/runtime/include/ps2/system.hpp b/runtime/include/ps2/system.hpp
+--- a/runtime/include/ps2/system.hpp
++++ b/runtime/include/ps2/system.hpp
+@@ -193,6 +193,9 @@ int save_memory_card_after_crash(const char **where);
+ 
+ // --- Keys of a window run (docs/play-keys.md): F5 quick save, F8 quick load, F9 problem report ---
+ enum class QuickKey { save, load, report };
++// Emulation-thread boundaries, before any sound from the restored state.
++enum class QuickAudio { hold, resume, rewind };
++void set_quick_audio(void (*callback)(QuickAudio));
+ // Asks for it; any thread may call this. The emulation does the work at the next frame boundary.
+ void quick_request(QuickKey key);
+ // What the player should be told. kind: 0 working on it, 1 saved, 2 loaded, 3 report written, 4 trouble. Returns the newest message
+diff --git a/runtime/src/quick_keys.inc b/runtime/src/quick_keys.inc
+--- a/runtime/src/quick_keys.inc
++++ b/runtime/src/quick_keys.inc
+@@ -634,19 +634,19 @@ void save() {
+     });
+ }
+ 
+-// The window thread plays the audio queue, which still holds the sound from before the load; it clears it when it sees the notice.
+-void load() {
++// Only a successful load invalidates the paused device queue.
++bool load() {
+     worker().drain(10000);  // a save made a moment ago must be in the folder
+     const std::vector<fs::path> all = quick_states();
+     if (all.empty()) {
+         notice(4, "No quick save yet. Press F5 to make one.");
+-        return;
++        return false;
+     }
+     const fs::path file = all.back();
+     std::vector<std::uint8_t> data;
+     if (!read_whole(file, data) || !looks_like_state(data)) {
+         notice(4, "The newest quick save cannot be used: " + os::utf8(file.filename()));
+-        return;
++        return false;
+     }
+     // What the machine is now, so a load that fails half way (a bug, not a damaged file: that was checked above) can be undone.
+     state::Writer before;
+@@ -666,13 +666,14 @@ void load() {
+             halt("a quick load failed and could not be undone");
+             notice(4, "The quick load failed and the game cannot go on");
+         }
+-        return;
++        return false;
+     }
+     g_resumed = true;
+     record_for_state(file, CardAt::own);  // a new recording from this state; the card is the one in use now, not the copy beside the state
+     std::fprintf(stderr, "[state] quick load %s (frame %llu)\n", os::utf8(file).c_str(), static_cast<unsigned long long>(g_frames));
+     const std::string note = card_note(file);
+     notice(2, note.empty() ? "Loaded (F8)" : "Loaded (F8) - " + note);
++    return true;
+ }
+ 
+ // ---- the picture of a report ----
+@@ -994,14 +995,19 @@ bool vblank_tick() {
+     return g_requests.load(std::memory_order_relaxed) != 0;
+ }
+ 
++void (*audio)(QuickAudio) = nullptr;
++
+ // on the emulation thread, at the safe point
+ void service() {
+     const unsigned want = g_requests.exchange(0);
+     if (!want) return;
+     const auto start = Clock::now();
+     if (want & kReport) report(false);
++    const bool pause = audio && (want & (kSave | kLoad));
++    if (pause) audio(QuickAudio::hold);
+     if (want & kSave) save();
+-    if (want & kLoad) load();
++    const bool loaded = (want & kLoad) && load();
++    if (pause) audio(loaded ? QuickAudio::rewind : QuickAudio::resume);
+     std::fprintf(stderr, "[keys] the game stood still for %.0f ms\n", std::chrono::duration<double, std::milli>(Clock::now() - start).count());
+ }
+ 
+@@ -1014,6 +1020,7 @@ void finish() {
+ 
+ }  // namespace quick
+ 
++void set_quick_audio(void (*callback)(QuickAudio)) { quick::audio = callback; }
+ bool replay_active() { return quick::g_rep.active; }
+ int replay_status() { return quick::g_rep.status; }
+ void record_begin_run() { quick::record_run_start(); }

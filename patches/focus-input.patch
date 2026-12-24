@@ -1,0 +1,109 @@
+diff --git a/CMakeLists.txt b/CMakeLists.txt
+--- a/CMakeLists.txt
++++ b/CMakeLists.txt
+@@ -785,6 +785,7 @@ if(PS2_GENERATED)
+         endif()
+         # the game controller path tested with SDL's virtual controllers, no game needed: ninja -C build/native-<game> ps2padtest
+         add_executable(ps2padtest EXCLUDE_FROM_ALL host/pad_test.cpp host/window.cpp host/keymap.cpp host/quickmenu.cpp host/stretch.cpp)
++        target_compile_definitions(ps2padtest PRIVATE TT_PAD_TEST)
+         target_include_directories(ps2padtest PRIVATE runtime/src)
+         target_link_libraries(ps2padtest PRIVATE ps2runtime SDL2::SDL2)
+     endif()
+diff --git a/host/pad_test.cpp b/host/pad_test.cpp
+--- a/host/pad_test.cpp
++++ b/host/pad_test.cpp
+@@ -292,6 +292,34 @@ int main() {
+         check(buttons(a) == 0, "no button pressed: %04X", buttons(a));
+     }
+ 
++    set_up_pad(0);
++    tt_test_keys[SDL_SCANCODE_B] = tt_test_keys[SDL_SCANCODE_A] = 1;
++    pump();
++    const auto brake = poll_state(0);
++    check(buttons(brake) == 0x8000 && brake[16] == 255 && brake[7] < 128, "keyboard brake and steering");
++    auto focus = [](Uint8 event) {
++        SDL_Event e{};
++        e.type = SDL_WINDOWEVENT;
++        e.window.event = event;
++        SDL_PushEvent(&e);
++        pump();
++    };
++    focus(SDL_WINDOWEVENT_FOCUS_LOST);
++    const auto lost = poll_state(0);
++    check(!buttons(lost) && !lost[16] && lost[7] == 128, "focus loss releases brake and steering");
++    focus(SDL_WINDOWEVENT_FOCUS_GAINED);
++    check(!buttons(poll_state(0)), "held brake stays blocked on refocus");
++    tt_test_keys[SDL_SCANCODE_B] = tt_test_keys[SDL_SCANCODE_A] = 0;
++    pump();
++    tt_test_keys[SDL_SCANCODE_SPACE] = 1;
++    pump();
++    check(buttons(poll_state(0)) == 0x4000 && poll_state(0)[15] == 255, "keyboard throttle after release");
++    tt_test_keys[SDL_SCANCODE_SPACE] = 0;
++    tt_test_keys[SDL_SCANCODE_Z] = 1;
++    pump();
++    check(buttons(poll_state(0)) == 0x1000, "keyboard triangle");
++    tt_test_keys[SDL_SCANCODE_Z] = 0;
++    pump();
+     std::printf("controller A plugged in\n");
+     plug(0);
+     pump();
+diff --git a/host/window.cpp b/host/window.cpp
+--- a/host/window.cpp
++++ b/host/window.cpp
+@@ -170,6 +170,7 @@ SDL_Texture *g_menu_texture = nullptr;  // the panel for the SDL renderer (PS2_S
+ int g_menu_texture_w = 0, g_menu_texture_h = 0;
+ Uint32 g_menu_opened_ticks = 0;
+ bool g_block_input[2] = {};
++bool g_background = false;
+ int g_stick_step[2] = {};  // the left stick moving the highlight: -1 up, 1 down, 0 near the middle
+ // The inner resolution (PS2_SCALE): the one of this run, and the one keys.ini holds for the next start (the menu changes that one).
+ int g_scale_now = 1, g_scale_next = 1;
+@@ -739,7 +740,11 @@ void mouse_stick_value(std::uint8_t &x, std::uint8_t &y) {
+ // the keyboard and the mouse as the first controller
+ void read_keyboard(std::uint16_t &pressed, std::uint8_t &lx, std::uint8_t &ly, std::uint8_t &rx, std::uint8_t &ry) {
+     static const std::uint16_t kDpad[] = {kUp, kDown, kLeft, kRight};
++#ifdef TT_PAD_TEST
++    const Uint8 *keys = tt_test_keys;
++#else
+     const Uint8 *keys = SDL_GetKeyboardState(nullptr);
++#endif
+     // mouse buttons only count while the window is the one in front (a click on another window is not for the game)
+     const bool focus = !g_window || (SDL_GetWindowFlags(g_window) & SDL_WINDOW_INPUT_FOCUS);
+     const Uint32 mouse = focus ? SDL_GetMouseState(nullptr, nullptr) : 0;
+@@ -849,9 +854,10 @@ void poll_port(int port) {
+         stick(pad, SDL_CONTROLLER_AXIS_RIGHTX, SDL_CONTROLLER_AXIS_RIGHTY, rx, ry);
+     }
+     if (port == 0 && wheel::enabled()) wheel::read(pressed, lx, l2, r2);
+-    if (g_menu.is_open() || wheel::step >= 0) g_block_input[port] = true;
++    const bool unfocused = g_background && g_script.empty();
++    if (unfocused || g_menu.is_open() || wheel::step >= 0) g_block_input[port] = true;
+     if (g_block_input[port]) {
+-        if (!pressed) g_block_input[port] = false;  // all let go: from the next pass on the game gets this port again
++        if (!unfocused && !pressed) g_block_input[port] = false;
+         pressed = 0;
+         lx = ly = rx = ry = 0x80;
+         l2 = r2 = 0xFF;
+@@ -1454,6 +1460,8 @@ void poll() {
+         if (e.type == SDL_WINDOWEVENT && (e.window.event == SDL_WINDOWEVENT_SIZE_CHANGED || e.window.event == SDL_WINDOWEVENT_EXPOSED) && g_overlay_on)
+             menu_paint();  // the panel for the new size
+         if (e.type == SDL_WINDOWEVENT && (e.window.event == SDL_WINDOWEVENT_FOCUS_GAINED || e.window.event == SDL_WINDOWEVENT_FOCUS_LOST)) {
++            g_background = e.window.event == SDL_WINDOWEVENT_FOCUS_LOST;
++            if (g_background) g_wheel_up_until = g_wheel_down_until = 0;
+             if (e.window.event == SDL_WINDOWEVENT_FOCUS_GAINED) {
+                 g_focus_gained_ticks = SDL_GetTicks();
+                 reload_keys_if_changed();
+diff --git a/host/window.hpp b/host/window.hpp
+--- a/host/window.hpp
++++ b/host/window.hpp
+@@ -2,6 +2,11 @@
+ 
+ #include <functional>
+ 
++#ifdef TT_PAD_TEST
++#include <SDL_scancode.h>
++inline unsigned char tt_test_keys[SDL_NUM_SCANCODES]{};
++#endif
++
+ bool open_window(bool fullscreen);
+ int run_window(const std::function<int()> &emulate);
+ // reads SDL's events, the keyboard and the game controllers into the console's two controller ports (once a frame in a window
