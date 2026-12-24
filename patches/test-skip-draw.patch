@@ -1,0 +1,28 @@
+--- a/runtime/src/gs/gs.cpp
++++ b/runtime/src/gs/gs.cpp
+@@ -801,6 +801,16 @@
+ 
+ }
+ 
++// PS2_TEST_DRAW_EVERY=<n>: the software renderer draws only from three frames before to one frame after each multiple of n. For long
++// headless test runs: guest time does not depend on drawing, and captures taken at those multiples stay close to a full run.
++static bool test_draws_now() {
++    static const std::uint64_t every = [] {
++        const char *v = std::getenv("PS2_TEST_DRAW_EVERY");
++        return v ? std::strtoull(v, nullptr, 10) : 0ull;
++    }();
++    return !every || (ps2::frame_count() + 3) % every < 5;
++}
++
+ // Inlined into the PACKED run (write_packed_run): as a call of its own it cost the ship about 0.15 ms of the drawing thread a frame.
+ [[gnu::always_inline]] static inline void kick(bool draw) {
+     State &s = g_state;
+@@ -833,7 +843,7 @@
+                      }
+                  }
+              }
+-             if (!cache_only && cpu_raster()) raster::draw(s, vertices, needed);
++             if (!cache_only && cpu_raster() && test_draws_now()) raster::draw(s, vertices, needed);
+ #ifdef PS2_GPU
+             if (gpu_on()) gpu::draw(s, vertices, needed);
+ #endif

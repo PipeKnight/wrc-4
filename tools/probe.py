@@ -27,6 +27,7 @@ def main():
     p.add_argument("--save-state", type=int, metavar="FRAME", help="write OUT/checkpoint.state")
     p.add_argument("--load-state", type=Path)
     p.add_argument("--soft", action="store_true", help="software GS; without it the run uses the graphics card (gpu queue)")
+    p.add_argument("--sparse", action="store_true", help="with --soft: draw only around captures (several times faster)")
     p.add_argument("--compiled-vu", action="store_true", help="live-compile vector programs, wait for them at exit")
     p.add_argument("--wav", action="store_true", help="record the SPU2 mix")
     p.add_argument("--pilot", help="arguments for tools/pilot.py, which then controls the pad")
@@ -50,6 +51,8 @@ def main():
                PS2_VU_DEFER_XGKICK="1")
     if a.soft:
         env["PS2_GS"] = "soft"
+    if a.sparse:
+        env["PS2_TEST_DRAW_EVERY"] = str(a.every)
     if a.compiled_vu:
         (game / "live-vu").mkdir(exist_ok=True)
         del env["PS2_VU_INTERPRET"]

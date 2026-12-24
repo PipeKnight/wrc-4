@@ -3,9 +3,10 @@
 # usage: tools/build.sh NAME IMAGE.iso [port.sh options]
 set -euo pipefail
 root=$(cd "$(dirname "$0")/.." && pwd); name=$1 iso=$2; shift 2
-python3 -B "$root/tools/backend.py" "$root/local/backend" --downloads "${PS2_DOWNLOADS:-$HOME/recomp/cache/downloads}"
-python3 -B "$root/tools/disc.py" "$root/local/backend" "$iso"
-cd "$root/local/backend"
+backend=${WRC_BACKEND:-$root/local/backend}  # another directory leaves a running build alone
+python3 -B "$root/tools/backend.py" "$backend" --downloads "${PS2_DOWNLOADS:-$HOME/recomp/cache/downloads}"
+python3 -B "$root/tools/disc.py" "$backend" "$iso"
+cd "$backend"
 chmod +x scripts/*.sh  # zipfile drops the mode bits
 # The boot program is packed. Addresses the runner learned from unpacked code must not seed the static pass.
 rm -f "games/$name/entries.txt"

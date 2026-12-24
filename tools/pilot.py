@@ -121,7 +121,7 @@ class Driver:
     def __init__(self, guest, a, log):
         self.guest, self.a, self.log = guest, a, log
         self.path = self.at = self.yaw = self.last = None
-        self.slow = self.back = 0
+        self.slow = self.back = self.still = 0
         self.done = False
 
     def drive(self, frame):
@@ -150,6 +150,10 @@ class Driver:
         error = math.atan2(t[0] * right[0] + t[1] * right[1], t[0] * ahead[0] + t[1] * ahead[1])
         steer = max(-1.0, min(1.0, self.a.gain * error - self.a.damp * rate))
         stick = max(0, min(255, round(128 + 127 * steer)))
+        self.still = self.still + 1 if v < 0.5 and path.gone[-1] - path.gone[at] < 200 else 0
+        if self.still > 25:
+            self.log.write(f"{frame} finished: stopped {path.gone[-1] - path.gone[at]:.0f} m before the end of the path\n")
+            self.done = True
         allowed = path.limit[min(path.n - 1, at + 1)]
         buttons = SQUARE if v > allowed + 2 else CROSS if v < allowed else 0
         self.slow = self.slow + 1 if v < 1.5 else 0

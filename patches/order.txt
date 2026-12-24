@@ -74,3 +74,4 @@ ps2-native-recomp-z-zzzzzzzzzzzzzzzzzzzzzzzz-vif-linear.patch
 ps2-native-recomp-z-zzzzzzzzzzzzzzzzzzzzzzzzz-bus-state.patch
 ee-dynamic-delay-slot.patch
 test-driver.patch
+test-skip-draw.patch
