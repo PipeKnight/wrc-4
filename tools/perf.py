@@ -5,7 +5,8 @@ Scenes, states and recorded pad input come from tests/perf.json. --prepare fills
 time); --verify replays each scene in software and compares its captures with the drive it was cut from. The plain call measures. It
 means something only while nothing else uses the machine: the coordinator runs it. Every measured run follows an unmeasured one of
 the same scene and scale. A run that compiled or interpreted code fails; a run the queue paused is repeated. Drawing is uncapped
-into SDL's dummy video driver, so presenting to a real screen is left out. Method: Bomberman Kart's tools/perf.py (a322477).
+into SDL's dummy video driver, so presenting to a real screen is left out. Method: Bomberman Kart's tools/perf.py (a322477), processor
+time per thread after The Fast and the Furious's (9ff67a9).
 """
 import argparse
 import hashlib
@@ -15,6 +16,7 @@ from pathlib import Path
 import shutil
 import subprocess
 import sys
+import time
 
 ROOT = Path(__file__).resolve().parents[1]
 BUDGET, PAUSE, SKIP = 20.0, 1000.0, 5       # ms per frame at 50 Hz; a longer frame means a paused job; frames taken by loading
@@ -39,6 +41,31 @@ def pad(path, first, end):
     for bit, frame in held.items():
         options += ["--press", f"{frame}:{BUTTONS[bit]}:{end + 1 - frame}"]
     return options
+
+
+def threads(pid):
+    """Processor milliseconds used so far by thread name."""
+    used, tick = {}, 1000 / os.sysconf("SC_CLK_TCK")
+    for stat in Path(f"/proc/{pid}/task").glob("*/stat"):
+        try:
+            name, rest = stat.read_text().split("(", 1)[1].rsplit(")", 1)
+        except (OSError, IndexError):
+            continue        # this thread has just ended
+        fields = rest.split()
+        used[name] = used.get(name, 0) + (int(fields[11]) + int(fields[12])) * tick
+    return used
+
+
+def frames_done(path):
+    """The last complete line's frame number; the log arrives in blocks."""
+    try:
+        with path.open("rb") as f:
+            f.seek(0, 2)
+            f.seek(max(0, f.tell() - 400))
+            lines = f.read().split(b"\n")[:-1]
+        return int(lines[-1].split()[0])
+    except (OSError, IndexError, ValueError):
+        return 0
 
 
 def measure(rows):
@@ -90,8 +117,30 @@ class Bench:
                        PS2_FRAME_LOG="frames.txt", SDL_VIDEODRIVER="dummy", SDL_AUDIODRIVER="dummy")
             command += ["--frames", str(end), "--window", "--game-dir", folder, "--quick-dir", folder, "--no-record"]
         with (folder / "run.log").open("wb") as log:
-            subprocess.run([str(c) for c in command], cwd=folder, env=env, stdout=log, stderr=subprocess.STDOUT, check=True,
-                           timeout=limit, preexec_fn=lambda: os.sched_setaffinity(0, cores or self.allowed))
+            process = subprocess.Popen([str(c) for c in command], cwd=folder, env=env, stdout=log, stderr=subprocess.STDOUT,
+                                       preexec_fn=lambda: os.sched_setaffinity(0, cores or self.allowed))
+            started = last = None
+            seen, now = first + SKIP, time.monotonic()
+            while process.poll() is None:
+                # A long gap means that the queue stopped this script together with the game: it does not count.
+                before, now = now, time.monotonic()
+                limit -= min(now - before, 1)
+                if limit < 0:
+                    process.kill()
+                    process.wait()
+                    raise RuntimeError(f"No end in time: {folder / 'run.log'}")
+                done = frames_done(folder / "frames.txt")
+                # A sample counts when the log has grown. At the very end the threads are already gone.
+                if done > seen and "ps2 emulation" in (used := threads(process.pid)):
+                    started, last, seen = started or (done, used), (done, used), done
+                time.sleep(0.02)
+            if process.returncode:
+                raise RuntimeError(f"The runner ended with {process.returncode}: {folder / 'run.log'}")
+        self.threads = {}
+        if started and last[0] > started[0]:
+            count = last[0] - started[0]
+            each = {name: round((ms - started[1].get(name, 0)) / count, 1) for name, ms in last[1].items()}
+            self.threads = {name: ms for name, ms in sorted(each.items(), key=lambda x: -x[1]) if ms >= 0.5}
         text, misses = (folder / "run.log").read_text(errors="replace"), folder / "misses.txt"
         if f"stopped after {end} frames" not in text or "WebGPU unavailable" in text or misses.exists() and misses.stat().st_size:
             raise RuntimeError(f"Incomplete run or no GPU: {folder / 'run.log'}")
@@ -139,6 +188,8 @@ class Bench:
                     if self.known() != ready or sum(int(r[6]) for r in rows):
                         raise RuntimeError(f"{name}: code was compiled or interpreted while measuring; run --prepare first")
                     results[name] = measure(rows)
+                    results[name]["thread_cpu_ms_per_frame"] = self.threads
+                    results[name]["over_budget"] = [t for t, ms in self.threads.items() if ms > BUDGET]
                     print(name, json.dumps(results[name]), flush=True)
         results["load_after"] = os.getloadavg()
         (self.out / "results.json").write_text(json.dumps(results, indent=2) + "\n")
