@@ -58,11 +58,11 @@ roadside. 13,500 frames, 79,626,263,378 cycles. The same frames repeat after a c
 - A rebuild seeded with addresses of unpacked code jumped to 0 at frame 50 of a cold boot. `tools/build.sh`
   now clears `entries.txt`. Static translation of packed bytes can still collide with a real entry by chance.
 
-**Open.** One IOP allocation of 0xD1700 bytes fails during startup; effect on sound unknown. Not tested: finishing a
-stage, splits against the result, Junior WRC against the top class, championship resume, reading the save after a
-restart, sound output, software renderer, speed, controllers.
+**Open.** One IOP allocation of 0xD1700 bytes fails during startup; effect on sound unknown. Not tested: a stage with
+rivals in the classification, Junior WRC against the top class, championship resume, listening to the sound, software
+against Vulkan pictures, speed, controllers.
 
-**Next.** Steer a full stage, then compare splits and the classification.
+**Next.** Two championship stages in a row with a save and restart in between; a tarmac stage.
 
 ## 2026-12-23 · First boot, Russian fan translation
 
