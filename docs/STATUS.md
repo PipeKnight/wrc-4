@@ -1,5 +1,27 @@
 # WRC 4 — status
 
+## 2026-12-24 · Speed with compiled VU0 programs
+
+Otherwise idle machine, E-cores only, RTX 4000 SFF, without SDL's own picture, 494 frames per run (`tools/perf.py`). Full speed is
+50 fps. Threads in ms of processor time per frame, eight cores.
+
+| Scene, scale | Average fps, 8 / 2 cores | 1 % low, 8 / 2 cores | Graphics | Emulation | VU1 |
+| --- | --- | --- | --- | --- | --- |
+| Start, 1× | 34.8 / 31.6 | 29.3 / 22.6 | 23.1 | 15.0 | 14.4 |
+| Start, 2× | 27.5 / 23.3 | 24.1 / 18.2 | 29.6 | 14.7 | 18.0 |
+| Crowd, 1× | 48.5 / 40.5 | 37.3 / 26.7 | 14.9 | 13.0 | 10.3 |
+| Crowd, 2× | 33.4 / 30.1 | 10.7 / 21.8 | 22.5 | 12.6 | 13.0 |
+
+Not at full speed on these cores. Emulation and VU1 fit into the 20 ms of a frame, the graphics thread does not except in the crowd scene at 1×.
+The 1 % low of 10.7 in the crowd scene at 2× comes with one
+frame of 209 ms, cause not known. The older table below was measured with SDL's picture and does not compare directly.
+
+## 2026-12-24 · Software renderer and graphics card side by side
+
+Same frames of start line, forest stretch and service area at 1×: nothing missing or misplaced on either side. More than 16 of 255
+off: 1.9 %, 0.9–2.9 % and at most 0.12 % of the pixels, mostly on distant ground and along the car's shadow. Our road and shadow filters
+work there; that they are the cause is not confirmed yet.
+
 ## 2026-12-24 · VU0 programs compiled, taken from the player's disc
 
 The runner compiles VU1 programs while playing but interpreted every VU0 program. The game keeps three of them in one 4 KiB block;
