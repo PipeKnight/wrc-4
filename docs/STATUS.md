@@ -23,8 +23,19 @@ These figures (24 December, 11:08) include a cost no player has: without a scree
 on the graphics thread. `tools/perf.py` now switches that off (`PS2_NO_SDL_PICTURE=1`), which works only in builds with
 `no-sdl-picture.patch`. Later figures compare with this table only when taken with `--sdl-picture`.
 
-Emulation takes 16–18 ms, VU1 8–17 ms. A profile of the same engine in WRC 3 shows all VU0 programs interpreted, most of the VU1
-thread's time in memory copies, and 130,000 shapes per frame.
+Emulation takes 16–18 ms, VU1 8–17 ms.
+
+Profile of the start scene, build with the shared fixes, other work on the machine, shares counted by samples. An earlier version of
+this section said that VU1 spends most of its time copying memory; that was a reading error, the C library has 8–9 % there.
+
+| Thread | Largest shares at 1× |
+| --- | --- |
+| Graphics | `draw` 27 %, kernel 12 %, `write_packed_run` 10 %, `plan_decodes` 9 %, `emit_all` 8 %, C library 7 % |
+| Emulation | VU0 interpreter at least 19 %, C library 10 %, `module_entry` 7 % |
+| VU1 | kernel 16 %, C library 9 %, largest single program 7 % |
+
+Without SDL's picture the graphics thread needs 32.8 instead of 36.0 ms at 1× and 37.6 instead of 44.8 ms at 2× (one run each,
+machine shared). At 2× `draw` has 30 %.
 
 ## 2026-12-24 · First championship stage with rivals
 
