@@ -1,5 +1,16 @@
 # WRC 4 — status
 
+## 2026-12-24 · The refused 0xD1700-byte allocation is harmless
+
+- **Who asks.** `IOP_SNDM.IRX`, in its sample loader (`0x3434` in the module). It first asks for one buffer of the sample's
+  size. If that is refused it takes 0x8000 bytes and sends the sample to the sound chip in pieces; both ways return
+  success. Rally Evolved shows the same fallback for other sizes.
+- **Checked from power-on to frame 3550** with `PS2_IOP_PROBE`: 25 samples loaded, 25 finished, two refused (0xD1700 and
+  0xD1670 bytes, one before each film after the logos). Both continued in 27 pieces, as many as their size needs, at
+  consecutive addresses. The state at 3550 holds all 27 pieces of the second at the right place in sound memory (first
+  64 bytes of each compared). The area of the first had been reused by then.
+- Not known: whether a console has the memory free and takes the short way. The sound data would be the same.
+
 ## 2026-12-24 · Finishes an 11.4 km gravel stage
 
 Quick Race, Greece SS3 Drosohori 2, start line to finish with pad input only (`tools/pilot.py`): **10:48.00**, target 06:46.49.
@@ -58,7 +69,7 @@ roadside. 13,500 frames, 79,626,263,378 cycles. The same frames repeat after a c
 - A rebuild seeded with addresses of unpacked code jumped to 0 at frame 50 of a cold boot. `tools/build.sh`
   now clears `entries.txt`. Static translation of packed bytes can still collide with a real entry by chance.
 
-**Open.** One IOP allocation of 0xD1700 bytes fails during startup; effect on sound unknown. Not tested: a stage with
+**Open.** Not tested: a stage with
 rivals in the classification, Junior WRC against the top class, championship resume, listening to the sound, software
 against Vulkan pictures, speed, controllers.
 
