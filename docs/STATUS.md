@@ -12,6 +12,12 @@ only around captures ([307 captures](../tests/drosohori-finish.sha256)). Not rep
 - **Steering.** The car stayed within 5.6 m of the stage path.
 - **Pace notes.** Icons set beside the corners of the path (`tools/notes.py`), one picture every 100 frames: none contradicts
   the side or the severity of its corner. Bends that pass between two pictures are not covered.
+- **Saved and loaded again.** Leaving the replay writes the profile to the card. 10:48.00 cannot show up under Stage High
+  Scores, whose eighth place on SS3 is 06:46.50. The replay was therefore saved ("GRC SS3"); a new process from power-on
+  lists it with profile aaaaa, SS3 Drosohori 2 and the Lancer, and plays it ([hashes](../tests/replay-reload.sha256)).
+  Compared with the log of the original drive at a fixed shift of 2,970 frames, the car runs 0.6–0.9 m (median per 1,000
+  frames) and at most 1.4 m apart over 10,500 frames, about 4 km, without growing. The reason for the offset is
+  not known. The rest of the replay was not played.
 - **Deferred kick and car models.** `PS2_VU_DEFER_XGKICK` 0 and 1 from the same states and input, software renderer,
   interpreted vector code; service area (frames 4300, 4500, 4700) and start line (12350) looked at. With 0 stretched
   polygons cover the scene; with 1 they are gone and no body panel is missing. The switch stays on. The shading of the

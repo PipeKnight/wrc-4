@@ -179,6 +179,7 @@ def main():
     p.add_argument("--steer", default="", help="FRAME:VALUE,... held until the next entry")
     p.add_argument("--car", type=lambda s: int(s, 0), help="address of the body matrix; follow the stage path")
     p.add_argument("--path", type=lambda s: int(s, 0), default=0, help="path descriptor; found by a scan without it")
+    p.add_argument("--watch", action="store_true", help="with --car: only log the position, for replays")
     p.add_argument("--stop", type=int, default=1 << 60, help="from this frame on only --tap")
     p.add_argument("--tap", default="", help="FRAME:BUTTON:FRAMES,...")
     p.add_argument("--grip", type=float, default=5.0, help="sideways acceleration, m/s2")
@@ -193,10 +194,13 @@ def main():
     taps = [(int(f), mask(b), int(n)) for f, b, n in (s.split(":") for s in a.tap.split(",") if s)]
     guest, sent = Guest(a.folder), None
     with open(a.out / "inputs.txt", "w", 1) as inputs, open(a.out / "pilot.txt", "w", 1) as log:
-        driver = Driver(guest, a, log) if a.car else None
+        driver = Driver(guest, a, log) if a.car and not a.watch else None
         while (frame := guest.frame()) is not None:
             if frame in dumps:
                 (a.out / f"ram_{frame:06d}.bin").write_bytes(guest.block(0, 32 << 20))
+            if a.watch and frame % 5 == 0:
+                x, y, z = guest.read(a.car + 48, "3f")
+                log.write(f"{frame} {x:.3f} {y:.3f} {z:.3f}\n")
             if driver:
                 pad = driver.drive(frame) if frame < a.stop else (0, 128)
             else:
