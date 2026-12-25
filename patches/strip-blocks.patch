@@ -3,8 +3,9 @@ Set up triangle strips in blocks, eight triangles at a time. The records the gra
 By PipeKnight. The drawing thread took every triangle apart by itself, and worked out the drawing registers again for every strip that starts
 with PRIM, also when nothing had changed. Many games send thousands of strips of a few corners each. Now the corners of such strips are
 collected in blocks of up to 64, over several GIF tags, and area, box and edge rule are worked out for eight triangles at once
-(runtime/src/gs/gpu/strips.hpp). Everything else goes the old way: other shapes, UV coordinates, textures that the open batch may have drawn
-to, the card path, traces. PRIM with an unchanged value no longer renews the setup. PS2_STRIP_BLOCKS=0 turns the blocks off, for comparing.
+(runtime/src/gs/gpu/strips.hpp). So are strips made of loops of one colour and four times UV and
+position, as games send leaves and particles. Everything else goes the old way: other shapes and orders, textures that the open batch may have
+drawn to, the card path, traces. PRIM with an unchanged value no longer renews the setup. PS2_STRIP_BLOCKS=0 turns the blocks off, for comparing.
 tests/draw_setup.cpp compares whole strips with the scalar arithmetic (ninja ps2drawsetuptest).
 
 diff --git a/runtime/src/gs/gif.cpp b/runtime/src/gs/gif.cpp
@@ -38,7 +39,7 @@ diff --git a/runtime/src/gs/gif.cpp b/runtime/src/gs/gif.cpp
 +        p.nloop = p.loop = static_cast<std::uint32_t>(last[0]) & 0x7FFFu;
 +        p.eop = (last[0] >> 15) & 1u;
 +        p.flg = 0;
-+        p.nreg = 3;
++        p.nreg = static_cast<std::uint32_t>(last[0] >> 60);
 +        p.regs = last[1];
 +        p.reg = 0;
 +        return done.qwords;
@@ -243,7 +244,7 @@ diff --git a/runtime/src/gs/gpu/gpu.cpp b/runtime/src/gs/gpu/gpu.cpp
 +    const SetupCache &cache = current_setup(st, attr);
 +    const std::uint32_t *setup = cache.setup;
 +    const std::uint32_t flags = cache.flags;
-+    if ((flags & 16u) || (g_scale == 1 && flags == 0x6A6Bu)) return false;  // UV coordinates; and the setup draw() widens the boxes of
++    if (((flags & 16u) != 0) != strip.fst || (g_scale == 1 && flags == 0x6A6Bu)) return false;  // the second: the setup draw() widens the boxes of
 +    static thread_local prim_setup::StripBoxes boxes;
 +    prim_setup::boxes(strip, boxes, static_cast<float>(g_scale), setup[10], setup[11]);
 +    if (!boxes.drawn) return true;
@@ -320,7 +321,7 @@ diff --git a/runtime/src/gs/gpu/strips.hpp b/runtime/src/gs/gpu/strips.hpp
 new file mode 100644
 --- /dev/null
 +++ b/runtime/src/gs/gpu/strips.hpp
-@@ -0,0 +1,176 @@
+@@ -0,0 +1,177 @@
 +#pragma once
 +
 +// The set-up of a whole triangle strip for the drawing program, eight triangles at a time. A strip's corners lie one after the other, so
@@ -354,6 +355,7 @@ new file mode 100644
 +    std::uint32_t color[kStripMax + 16], z[kStripMax + 16], fog[kStripMax + 16];
 +    std::uint64_t kick = 0;                       // bit n: corner n completes a triangle that is drawn
 +    int count = 0;
++    bool fst = false;                             // stq holds U, V and 1
 +};
 +
 +struct StripBoxes {
@@ -468,7 +470,7 @@ new file mode 100644
 +    }
 +}
 +
-+// Writes the records of the drawn triangles one after the other, 28 words each (STQ texture coordinates).
++// Writes the records of the drawn triangles one after the other, 28 words each.
 +inline void records(const Strip &s, const StripBoxes &b, std::uint32_t setup, bool iip, std::uint32_t *rec) {
 +    for (std::uint64_t left = b.drawn; left; left &= left - 1, rec += 28) {
 +        const int n = std::countr_zero(left);
@@ -526,7 +528,7 @@ diff --git a/runtime/src/gs/gs.cpp b/runtime/src/gs/gs.cpp
      if (gsseq()) [[unlikely]] {
          static std::uint64_t n = 0, start = std::strtoull(gsseq(), nullptr, 10);
          if (++n >= start && n < start + 100000) std::fprintf(stderr, "[gs] w %02X %016llX\n", reg, static_cast<unsigned long long>(value));
-@@ -1164,6 +1167,198 @@
+@@ -1164,6 +1167,267 @@
      return triplets * 3u;
  }
  
@@ -534,54 +536,73 @@ diff --git a/runtime/src/gs/gs.cpp b/runtime/src/gs/gs.cpp
 +// The same triplets when they are triangle strips that only the graphics chip draws. The corners go into one block, and the drawing thread's
 +// set-up takes the block at once (gpu::draw_strip). One block can hold many strips: some games send thousands of strips of a few corners each,
 +// every one with its own GIF tag. A corner whose two predecessors belong to another strip completes no triangle there.
-+template <bool Xyzf>
++// Quads: a loop is RGBAQ and four times UV, XYZ (nine quadwords): four corners of one colour, as particles and leaves come. Else ST, RGBAQ, XYZ.
++template <bool Xyzf, bool Quads>
 +struct StripBlock {
++    static constexpr int kColor = Quads ? 0 : 16;  // bytes from paint[] or from[]
 +    static constexpr int kMax = gpu::prim_setup::kStripMax;
 +    gpu::prim_setup::Strip &strip;
 +    float ofx, ofy;
 +    std::uint32_t late_fog, u, v;
++    float s, t, q;                       // what the triplets leave alone
 +    int n = 0;
 +    std::uint64_t kick = 0, adc = 0;
 +    std::uint32_t skipped = 0;           // corners with the "no drawing" bit
-+    const std::uint8_t *from[kMax];      // each corner's three quadwords, null for one that was in the queue before
++    const std::uint8_t *from[kMax];      // each corner's three quadwords (Quads: UV and XYZ are the second and third), null for one from the queue
++    const std::uint8_t *paint[Quads ? kMax : 1];  // the loop's RGBAQ
 +    Vertex before[2];
 +
-+    StripBlock(gpu::prim_setup::Strip &block, const State &s, std::uint64_t attr) : strip(block) {
-+        const Context &c = s.ctx[(attr >> 9) & 1u];
++    StripBlock(gpu::prim_setup::Strip &block, const State &state, std::uint64_t attr) : strip(block) {
++        const Context &c = state.ctx[(attr >> 9) & 1u];
 +        ofx = static_cast<float>(c.xyoffset & 0xFFFFu);
 +        ofy = static_cast<float>((c.xyoffset >> 32) & 0xFFFFu);
-+        late_fog = static_cast<std::uint32_t>(s.fog >> 56);
-+        u = static_cast<std::uint32_t>(s.uv) & 0x3FFFu;
-+        v = static_cast<std::uint32_t>(s.uv >> 16) & 0x3FFFu;
++        late_fog = static_cast<std::uint32_t>(state.fog >> 56);
++        u = static_cast<std::uint32_t>(state.uv) & 0x3FFFu;
++        v = static_cast<std::uint32_t>(state.uv >> 16) & 0x3FFFu;
++        std::memcpy(&s, &state.st, 4);
++        std::memcpy(&t, reinterpret_cast<const char *>(&state.st) + 4, 4);
++        q = state.q;
++        strip.fst = Quads;
 +    }
 +    static std::uint32_t word(const std::uint8_t *p, int i) {
 +        std::uint32_t w;
 +        std::memcpy(&w, p + i * 4, 4);
 +        return w;
 +    }
-+    Vertex corner(int i) const {  // as packed_run_st_rgbaq_xyz stores it
-+        const std::uint8_t *p = from[i];
-+        return p ? corner_at(p) : before[i];
++    static std::uint32_t color(const std::uint8_t *p) {
++        p += kColor;
++        return p[0] | static_cast<std::uint32_t>(p[4]) << 8 | static_cast<std::uint32_t>(p[8]) << 16 | static_cast<std::uint32_t>(p[12]) << 24;
 +    }
-+    Vertex corner_at(const std::uint8_t *p) const {
++    Vertex corner(int i) const {  // as vertex() stores it
++        const std::uint8_t *p = from[i];
++        return p ? corner_at(p, Quads ? paint[i] : p) : before[i];
++    }
++    Vertex corner_at(const std::uint8_t *p, const std::uint8_t *rgba) const {
 +        Vertex c;
 +        c.x = word(p, 8) & 0xFFFFu;
 +        c.y = word(p, 9) & 0xFFFFu;
 +        c.z = Xyzf ? (word(p, 10) >> 4) & 0xFFFFFFu : word(p, 10);
 +        c.f = static_cast<std::uint8_t>(Xyzf ? word(p, 11) >> 4 : late_fog);
-+        c.r = p[16], c.g = p[20], c.b = p[24], c.a = p[28];
-+        std::memcpy(&c.q, p + 8, 4);
-+        std::memcpy(&c.s, p, 4);
-+        std::memcpy(&c.t, p + 4, 4);
-+        c.u = u;
-+        c.v = v;
++        c.r = rgba[kColor], c.g = rgba[kColor + 4], c.b = rgba[kColor + 8], c.a = rgba[kColor + 12];
++        if constexpr (Quads) {
++            c.q = q, c.s = s, c.t = t;
++            c.u = word(p, 4) & 0x3FFFu;
++            c.v = word(p, 5) & 0x3FFFu;
++        } else {
++            std::memcpy(&c.q, p + 8, 4);
++            std::memcpy(&c.s, p, 4);
++            std::memcpy(&c.t, p + 4, 4);
++            c.u = u;
++            c.v = v;
++        }
 +        return c;
 +    }
 +    void held(const Vertex &c) {  // a corner from the queue, before all others
 +        before[n] = c;
 +        from[n] = nullptr;
 +        gpu::prim_setup::strip_corner(strip, n, c.x, c.y, ofx, ofy);
-+        strip.stq[n][0] = c.s, strip.stq[n][1] = c.t, strip.stq[n][2] = c.q;
++        if constexpr (Quads) strip.stq[n][0] = static_cast<float>(c.u), strip.stq[n][1] = static_cast<float>(c.v), strip.stq[n][2] = 1.0f;
++        else strip.stq[n][0] = c.s, strip.stq[n][1] = c.t, strip.stq[n][2] = c.q;
 +        strip.color[n] = c.r | static_cast<std::uint32_t>(c.g) << 8 | static_cast<std::uint32_t>(c.b) << 16 | static_cast<std::uint32_t>(c.a) << 24;
 +        strip.z[n] = c.z;
 +        strip.fog[n] = c.f;
@@ -599,7 +620,7 @@ diff --git a/runtime/src/gs/gs.cpp b/runtime/src/gs/gs.cpp
 +                from[at] = p;
 +                gpu::prim_setup::strip_corner(strip, at, word(p, 8) & 0xFFFFu, word(p, 9) & 0xFFFFu, ofx, ofy);
 +                std::memcpy(strip.stq[at], p, 16);
-+                strip.color[at] = p[16] | static_cast<std::uint32_t>(p[20]) << 8 | static_cast<std::uint32_t>(p[24]) << 16 | static_cast<std::uint32_t>(p[28]) << 24;
++                strip.color[at] = color(p);
 +                strip.z[at] = Xyzf ? (word(p, 10) >> 4) & 0xFFFFFFu : word(p, 10);
 +                strip.fog[at] = Xyzf ? (w >> 4) & 0xFFu : late_fog;
 +                off |= static_cast<std::uint64_t>(w >> 15 & 1u) << i;
@@ -611,6 +632,28 @@ diff --git a/runtime/src/gs/gs.cpp b/runtime/src/gs/gs.cpp
 +            n += static_cast<int>(take);
 +            count -= take;
 +            have = std::min(have + take, 2u);
++        }
++    }
++    // The same for `loops` loops of four corners.
++    void add_quads(const std::uint8_t *p, std::uint32_t loops, std::uint32_t have) {
++        for (; loops; --loops, p += 144) {
++            if (n + 4 > kMax) next(static_cast<int>(have));
++            const std::uint32_t rgba = color(p);
++            for (int j = 0; j < 4; ++j, ++n) {
++                const std::uint8_t *c = p + j * 32;
++                const std::uint32_t w = word(c, 11), off = w >> 15 & 1u;
++                from[n] = c, paint[n] = p;
++                gpu::prim_setup::strip_corner(strip, n, word(c, 8) & 0xFFFFu, word(c, 9) & 0xFFFFu, ofx, ofy);
++                strip.stq[n][0] = static_cast<float>(static_cast<std::int32_t>(word(c, 4) & 0x3FFFu));
++                strip.stq[n][1] = static_cast<float>(static_cast<std::int32_t>(word(c, 5) & 0x3FFFu));
++                strip.stq[n][2] = 1.0f;
++                strip.color[n] = rgba;
++                strip.z[n] = Xyzf ? (word(c, 10) >> 4) & 0xFFFFFFu : word(c, 10);
++                strip.fog[n] = Xyzf ? (w >> 4) & 0xFFu : late_fog;
++                skipped += off;
++                if (!off && have >= 2) kick |= 1ull << n;
++                have = std::min(have + 1, 2u);
++            }
 +        }
 +    }
 +    void draw() {
@@ -633,6 +676,7 @@ diff --git a/runtime/src/gs/gs.cpp b/runtime/src/gs/gs.cpp
 +            const int at = n - keep + i;
 +            before[i] = corner(at);
 +            from[i] = from[at];
++            if constexpr (Quads) paint[i] = paint[at];
 +            std::memcpy(strip.xy + i * 2, strip.xy + at * 2, 8);
 +            std::memcpy(strip.stq[i], strip.stq[at], 16);
 +            strip.color[i] = strip.color[at];
@@ -641,7 +685,7 @@ diff --git a/runtime/src/gs/gs.cpp b/runtime/src/gs/gs.cpp
 +        }
 +        n = keep;
 +    }
-+    // Leaves g_state and g_writes as packed_run_st_rgbaq_xyz does; `corners` of them were added.
++    // Leaves g_state and g_writes as the same writes one by one do; `corners` of them were added.
 +    void leave(std::uint32_t corners, int count) {
 +        State &s = g_state;
 +        g_writes[Xyzf ? 0x0C : 0x0D] += skipped;
@@ -650,62 +694,71 @@ diff --git a/runtime/src/gs/gs.cpp b/runtime/src/gs/gs.cpp
 +        for (int i = 0; i < s.count; ++i) s.queue[i] = corner(n - s.count + i);
 +        if (count > 2) s.queue[2] = s.queue[1];
 +        const std::uint8_t *p = from[n - 1];
-+        const std::uint32_t q = word(p, 2);
-+        std::memcpy(&s.st, p, 8);
-+        std::memcpy(&s.q, &q, 4);
-+        s.rgbaq = p[16] | static_cast<std::uint64_t>(p[20]) << 8 | static_cast<std::uint64_t>(p[24]) << 16 | static_cast<std::uint64_t>(p[28]) << 24 | static_cast<std::uint64_t>(q) << 32;
++        if constexpr (Quads) s.uv = (word(p, 4) & 0x3FFFu) | ((word(p, 5) & 0x3FFFu) << 16);
++        else {
++            std::memcpy(&s.st, p, 8);
++            std::memcpy(&s.q, p + 8, 4);
++        }
++        std::uint32_t qbits;
++        std::memcpy(&qbits, &s.q, 4);
++        s.rgbaq = color(Quads ? paint[n - 1] : p) | static_cast<std::uint64_t>(qbits) << 32;
 +    }
 +};
 +
 +static thread_local gpu::prim_setup::Strip g_strip;
 +
 +// Whether strips drawn with the registers as they are can go in blocks at all.
-+static bool strips_usable(std::uint64_t attr) {
-+    return !cpu_raster() && !(attr & 256u) && gpu::strips_on() && !trace::any() && !wide::enabled();  // 256: UV coordinates
++static bool strips_usable(std::uint64_t attr, std::uint32_t triplet) {
++    const bool uv = attr & 256u, sends_uv = triplet >= kStripQuads;
++    return !cpu_raster() && uv == sends_uv && gpu::strips_on() && !trace::any() && !wide::enabled();
 +}
 +
 +// One run of a tag's triplets. Returns the quadwords it took: all whole triplets, or 0 when this run is not for it.
-+template <bool Xyzf>
-+static std::uint32_t packed_strip(const std::uint8_t *data, std::uint32_t count) {
++template <bool Xyzf, bool Quads>
++static std::uint32_t packed_strip(const std::uint8_t *data, std::uint32_t count, std::uint32_t triplet) {
 +    State &s = g_state;
-+    const std::uint32_t triplets = count / 3u;
++    const std::uint32_t loops = count / (Quads ? 9u : 3u), triplets = Quads ? loops * 4u : loops;  // triplets: corners
 +    if (triplets < 4 || (s.prim & 7u) != 4) return 0;  // a shorter run is not worth the block
 +    const std::uint64_t attr = s.prmodecont & 1u ? s.prim : (s.prim & 7u) | (s.prmode & ~7ull);
-+    if (!strips_usable(attr)) return 0;
++    if (!strips_usable(attr, triplet)) return 0;
 +    const int held = std::min(s.count, 2);
 +    for (int i = 0; i < held; ++i)
 +        if ((s.queue[i].x | s.queue[i].y) >> 16) return 0;
-+    StripBlock<Xyzf> block(g_strip, s, attr);
++    StripBlock<Xyzf, Quads> block(g_strip, s, attr);
 +    for (int i = 0; i < held; ++i) block.held(s.queue[i]);
-+    block.add(data, triplets, static_cast<std::uint32_t>(held));
++    if constexpr (Quads) block.add_quads(data, loops, static_cast<std::uint32_t>(held));
++    else block.add(data, triplets, static_cast<std::uint32_t>(held));
 +    block.draw();
 +    block.leave(triplets, held + static_cast<int>(std::min(triplets, 3u)));
-+    return triplets * 3u;
++    return loops * (Quads ? 9u : 3u);
 +}
 +
-+template <bool Xyzf>
-+static StripTags strip_tags(const std::uint8_t *data, std::uint32_t qwc, std::uint64_t attr) {
++template <bool Xyzf, bool Quads>
++static StripTags strip_tags(const std::uint8_t *data, std::uint32_t qwc, std::uint64_t attr, std::uint32_t triplet) {
 +    State &s = g_state;
-+    StripBlock<Xyzf> block(g_strip, s, attr);
++    s.q = 1.0f;  // as every tag does
++    StripBlock<Xyzf, Quads> block(g_strip, s, attr);
 +    StripTags out;
-+    std::uint32_t corners = 0, loops = 0;
++    std::uint32_t corners = 0, last = 0;
 +    for (std::uint32_t at = 0; at < qwc;) {
 +        std::uint64_t tag[2];
 +        std::memcpy(tag, data + static_cast<std::size_t>(at) * 16, 16);
-+        loops = static_cast<std::uint32_t>(tag[0]) & 0x7FFFu;
-+        if (!strip_tag(tag, s.prim) || ((tag[1] & 0xFFFu) == 0x412u) != Xyzf || loops * 3u + 1u > qwc - at) break;
-+        block.add(data + static_cast<std::size_t>(at + 1) * 16, loops, 0);
-+        corners += loops;
++        if (strip_tag(tag, s.prim) != triplet) break;
++        const std::uint32_t qwords = (static_cast<std::uint32_t>(tag[0]) & 0x7FFFu) * static_cast<std::uint32_t>(tag[0] >> 60);
++        const std::uint32_t count = Quads ? qwords / 9u * 4u : qwords / 3u;
++        if (qwords + 1u > qwc - at) break;
++        if constexpr (Quads) block.add_quads(data + static_cast<std::size_t>(at + 1) * 16, qwords / 9u, 0);
++        else block.add(data + static_cast<std::size_t>(at + 1) * 16, count, 0);
++        corners += count;
++        last = count;
 +        ++out.tags;
 +        out.last = at;
-+        at += 1 + loops * 3u;
++        at += 1 + qwords;
 +        out.qwords = at;
 +    }
 +    if (!out.tags) return out;
-+    std::uint64_t last;
-+    std::memcpy(&last, data + static_cast<std::size_t>(out.last) * 16, 8);
 +    block.draw();
-+    block.leave(corners, static_cast<int>(std::min<std::uint32_t>(static_cast<std::uint32_t>(last) & 0x7FFFu, 3u)));
++    block.leave(corners, static_cast<int>(std::min(last, 3u)));
 +    g_writes[0] += out.tags;
 +    return out;
 +}
@@ -713,10 +766,28 @@ diff --git a/runtime/src/gs/gs.cpp b/runtime/src/gs/gs.cpp
 +StripTags write_strip_tags(const std::uint8_t *data, std::uint32_t qwc) {
 +    const State &s = g_state;
 +    const std::uint64_t attr = s.prmodecont & 1u ? s.prim : (s.prim & 7u) | (s.prmode & ~7ull);
-+    if (gsseq() || !strips_usable(attr)) return {};
-+    std::uint64_t regs;
-+    std::memcpy(&regs, data + 8, 8);
-+    return (regs & 0xFFFu) == 0x412u ? strip_tags<true>(data, qwc, attr) : strip_tags<false>(data, qwc, attr);
++    std::uint64_t tag[2];
++    std::memcpy(tag, data, 16);
++    const std::uint32_t triplet = strip_tag(tag, s.prim);
++    if (gsseq() || !triplet || !strips_usable(attr, triplet)) return {};
++    // a tag that does not end in this message goes the usual way, before anything is touched
++    if ((static_cast<std::uint32_t>(tag[0]) & 0x7FFFu) * static_cast<std::uint32_t>(tag[0] >> 60) + 1u > qwc) return {};
++    switch (triplet) {
++    case 0x412u: return strip_tags<true, false>(data, qwc, attr, triplet);
++    case 0x512u: return strip_tags<false, false>(data, qwc, attr, triplet);
++    case kStripQuads | 4u: return strip_tags<true, true>(data, qwc, attr, triplet);
++    default: return strip_tags<false, true>(data, qwc, attr, triplet);
++    }
++}
++// The whole triplets of a run that starts with the first descriptor, when they are a strip for the blocks; else 0.
++static std::uint32_t strip_run(const std::uint8_t *data, std::uint32_t count, std::uint64_t regs, std::uint32_t nreg) {
++    switch (const std::uint32_t triplet = strip_triplet(regs, nreg)) {
++    case 0x412u: return packed_strip<true, false>(data, count, triplet);
++    case 0x512u: return packed_strip<false, false>(data, count, triplet);
++    case kStripQuads | 4u: return packed_strip<true, true>(data, count, triplet);
++    case kStripQuads | 5u: return packed_strip<false, true>(data, count, triplet);
++    default: return 0;
++    }
 +}
 +#else
 +StripTags write_strip_tags(const std::uint8_t *, std::uint32_t) { return {}; }
@@ -725,16 +796,21 @@ diff --git a/runtime/src/gs/gs.cpp b/runtime/src/gs/gs.cpp
  // `count` qwords of PACKED data in a row, the first for descriptor `reg` of `regs` (`nreg` of them): the same writes in the same order as
  // write_packed for each one, but one call for the run instead of one per qword. On the God of War ship (about 53,000 small triangles a
  // frame, nine qwords each) the calls, the trace check and the reloads around them took about 0.3 ms of the drawing thread a frame.
-@@ -1181,8 +1376,12 @@
+@@ -1179,10 +1443,16 @@
+         return;
+     }
      std::uint32_t k = 0;
-     if (nreg == 3 && reg == 0 && count >= 3) {
+-    if (nreg == 3 && reg == 0 && count >= 3) {
++#ifdef PS2_GPU
++    if (reg == 0 && count >= 12) {
++        k = strip_run(data, count, regs, nreg);
++        reg = k % nreg;
++    }
++#endif
++    if (nreg == 3 && reg == 0 && count - k >= 3) {
          const std::uint32_t pat = static_cast<std::uint32_t>(regs) & 0xFFFu;
 -        if (pat == 0x412u) k = packed_run_st_rgbaq_xyz<true>(data, count);
 -        else if (pat == 0x512u) k = packed_run_st_rgbaq_xyz<false>(data, count);
-+#ifdef PS2_GPU
-+        if (pat == 0x412u) k = packed_strip<true>(data, count);
-+        else if (pat == 0x512u) k = packed_strip<false>(data, count);
-+#endif
 +        if (pat == 0x412u) k += packed_run_st_rgbaq_xyz<true>(data + static_cast<std::size_t>(k) * 16, count - k);
 +        else if (pat == 0x512u) k += packed_run_st_rgbaq_xyz<false>(data + static_cast<std::size_t>(k) * 16, count - k);
      }
@@ -743,17 +819,27 @@ diff --git a/runtime/src/gs/gs.cpp b/runtime/src/gs/gs.cpp
 diff --git a/runtime/src/gs/gs.hpp b/runtime/src/gs/gs.hpp
 --- a/runtime/src/gs/gs.hpp
 +++ b/runtime/src/gs/gs.hpp
-@@ -67,6 +67,15 @@
+@@ -67,6 +67,25 @@
  // no rectangle was ever set (vif.cpp FQC). PS2_TRACE_DOWNLOADS=1 prints each download's size and what the game read of it.
  int download_left();
  void write_packed(std::uint32_t reg, const Reg128 &q);
-+// Whole GIF tags in a row, each with one triangle strip (PACKED, ST + RGBAQ + XYZF2 or XYZ2) and the PRIM value that is set already: the strips
-+// go to the drawing thread's set-up in blocks. `data` starts with a tag that strip_tag() accepts. Returns how many quadwords and tags it took
++// What a tag's descriptors repeat, corner by corner: ST, RGBAQ, XYZF2 (0x412) or XYZ2 (0x512). kStripQuads + 4 or 5 for RGBAQ and four times UV
++// and XYZF2 or XYZ2, four corners of one colour in one loop. 0 for anything else.
++inline constexpr std::uint32_t kStripQuads = 0x1000;
++inline std::uint32_t strip_triplet(std::uint64_t regs, std::uint32_t nreg) {
++    if (nreg == 9 && (regs & 0xFFFFFFFFFull) == 0x535353531ull) return kStripQuads | 5u;
++    if (nreg == 9 && (regs & 0xFFFFFFFFFull) == 0x434343431ull) return kStripQuads | 4u;
++    const std::uint32_t t = static_cast<std::uint32_t>(regs) & 0xFFFu;
++    if (nreg % 3u || !nreg || (t != 0x412u && t != 0x512u)) return 0;
++    return ((regs ^ (t * 0x0001001001001001ull)) & ((1ull << (nreg * 4u)) - 1u)) ? 0 : t;
++}
++// Whole GIF tags in a row, each with one triangle strip of such triplets and the PRIM value that is set already: the strips
++// go to the drawing thread's set-up in blocks. `data` starts with a tag that strip_tag() accepts (it gives the triplet, else 0). Returns how many quadwords and tags it took
 +// and where the last tag is; nothing when they have to go the usual way.
 +struct StripTags { std::uint32_t qwords = 0, tags = 0, last = 0; };
-+inline bool strip_tag(const std::uint64_t tag[2], std::uint64_t prim) {
-+    return tag[0] >> 58 == 0x0Cu && (tag[0] >> 46 & 1u) && (tag[0] >> 47 & 0x7FFu) == prim && (prim & 7u) == 4 && (tag[0] & 0x7FFFu) &&
-+           ((tag[1] & 0xFFFu) == 0x412u || (tag[1] & 0xFFFu) == 0x512u);
++inline std::uint32_t strip_tag(const std::uint64_t tag[2], std::uint64_t prim) {
++    if ((tag[0] >> 58 & 3u) || !(tag[0] >> 46 & 1u) || (tag[0] >> 47 & 0x7FFu) != prim || (prim & 7u) != 4 || !(tag[0] & 0x7FFFu)) return 0;
++    return strip_triplet(tag[1], static_cast<std::uint32_t>(tag[0] >> 60));
 +}
 +StripTags write_strip_tags(const std::uint8_t *data, std::uint32_t qwc);
  void write_packed_run(const std::uint8_t *data, std::uint32_t count, std::uint64_t regs, std::uint32_t nreg, std::uint32_t reg);
@@ -775,7 +861,7 @@ diff --git a/tests/draw_setup.cpp b/tests/draw_setup.cpp
  
  using ps2::gs::Vertex;
  namespace ps = ps2::gs::gpu::prim_setup;
-@@ -141,6 +143,60 @@
+@@ -141,6 +143,64 @@
                  }
  }
  
@@ -788,6 +874,7 @@ diff --git a/tests/draw_setup.cpp b/tests/draw_setup.cpp
 +    const int ofx = rnd(3) == 0 ? static_cast<int>(rnd(0x10000)) : 0x8000 - 320 * 16, ofy = rnd(3) == 0 ? static_cast<int>(rnd(0x10000)) : 0x8000 - 224 * 16;
 +    const std::uint32_t cx = static_cast<std::uint32_t>(ofx) + rnd(640 * 16), cy = static_cast<std::uint32_t>(ofy) + rnd(448 * 16);
 +    const std::uint32_t reach = kind == 0 ? 0x10000 : kind == 1 ? 40 : 4000;
++    const bool fst = rnd(2);
 +    strip.kick = 0;
 +    strip.count = count;
 +    for (int i = 0; i < count; ++i) {
@@ -798,9 +885,12 @@ diff --git a/tests/draw_setup.cpp b/tests/draw_setup.cpp
 +        if (rnd(3) == 0) v[i].y &= ~15u;
 +        if (i && rnd(8) == 0) v[i].x = v[i - 1].x, v[i].y = v[i - 1].y;
 +        ps::strip_corner(strip, i, v[i].x, v[i].y, static_cast<float>(ofx), static_cast<float>(ofy));
-+        std::memcpy(&strip.stq[i][0], &v[i].s, 4);
-+        std::memcpy(&strip.stq[i][1], &v[i].t, 4);
-+        std::memcpy(&strip.stq[i][2], &v[i].q, 4);
++        if (fst) strip.stq[i][0] = static_cast<float>(v[i].u), strip.stq[i][1] = static_cast<float>(v[i].v), strip.stq[i][2] = 1.0f;
++        else {
++            std::memcpy(&strip.stq[i][0], &v[i].s, 4);
++            std::memcpy(&strip.stq[i][1], &v[i].t, 4);
++            std::memcpy(&strip.stq[i][2], &v[i].q, 4);
++        }
 +        std::memcpy(&strip.color[i], &v[i].r, 4);
 +        strip.z[i] = v[i].z;
 +        strip.fog[i] = v[i].f;
@@ -816,7 +906,7 @@ diff --git a/tests/draw_setup.cpp b/tests/draw_setup.cpp
 +        if (!(strip.kick >> n & 1u)) continue;
 +        std::uint32_t rec[28];
 +        int one[4];
-+        if (!ps::triangle_scalar(rec, one, v + n - 2, ofx, ofy, samples, scx, scy, false, iip) || one[0] > one[2] || one[1] > one[3]) continue;
++        if (!ps::triangle_scalar(rec, one, v + n - 2, ofx, ofy, samples, scx, scy, fst, iip) || one[0] > one[2] || one[1] > one[3]) continue;
 +        rec[0] = setup;
 +        rec[2] = static_cast<std::uint32_t>(one[0]) | static_cast<std::uint32_t>(one[1]) << 16;
 +        rec[3] = static_cast<std::uint32_t>(one[2]) | static_cast<std::uint32_t>(one[3]) << 16;
@@ -836,7 +926,7 @@ diff --git a/tests/draw_setup.cpp b/tests/draw_setup.cpp
  // Corners at or above 2^31 (the GS never makes them): the vector version hands them to the scalar one.
  void high_cases() {
      for (int n = 0; n < 20000; ++n) {
-@@ -204,6 +260,7 @@
+@@ -204,6 +264,7 @@
          return 0;
      }
      for (int n = 0; n < 4000000; ++n) random_case(n & 3);

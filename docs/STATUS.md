@@ -12,7 +12,7 @@ straight from the card into a small window. Pictures a second on average, and th
 | 3x | 39 (31) | 44 (41) | 44 (41) |
 | 4x | 35 (29) | 37 (34) | 37 (35) |
 
-- **Gain of the strip blocks** on eight cores: 1x 83 to 88, 2x 50 to 58. One run each, off and on in the same session.
+- **Gain of the strip blocks** (first version, without the four-corner pieces) on eight cores: 1x 83 to 88, 2x 50 to 58. One run each, off and on in the same session.
 - **Graphics card:** 5, 9, 12 and 18 ms a picture at 1x to 4x, every command timed by itself. At 4x that alone is close to the 20 ms of a picture.
 - **Two cores** are the limit by themselves: all threads together need more than the two have.
 
@@ -23,7 +23,7 @@ Nothing in it is about this game. `PS2_STRIP_BLOCKS=0` turns it off.
 
 - **Same results.** 18 million triangles (`ps2drawsetuptest`) equal the scalar arithmetic, compiled with AVX2, SSE4.1 and SSE2. On the graphics card, both timing scenes
   with the blocks off and on, 102 frames each at 1x and at 2x: every shape record and batch is the same, and so are all 20 pairs of pictures.
-- **Coverage.** In a frame at the start of a stage 60 % of the triangles drawn go through blocks. The others do not come as such strips.
+- **Coverage.** At 1x 85 % of the shapes drawn go through blocks at the start of a stage and 74 % in the crowd: long strips, and since the second version also four corners of one colour (leaves, particles).
 - **Not checked:** 3x and 4x, other places than these two, Windows and macOS.
 
 ## 2026-12-25 · Release 0.1.0 checked from its published files
