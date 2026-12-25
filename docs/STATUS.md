@@ -1,5 +1,15 @@
 # WRC 4 — status
 
+## 2026-12-25 · Triangle strips in blocks
+
+`strip-blocks.patch`: the drawing thread takes many short strips together and sets up eight triangles at a time, instead of one triangle after the other.
+Nothing in it is about this game. `PS2_STRIP_BLOCKS=0` turns it off.
+
+- **Same results.** 18 million triangles (`ps2drawsetuptest`) equal the scalar arithmetic, compiled with AVX2, SSE4.1 and SSE2. On the graphics card, both timing scenes
+  with the blocks off and on, 102 frames each at 1x and at 2x: every shape record and batch is the same, and so are all 20 pairs of pictures.
+- **Coverage.** In a frame at the start of a stage 60 % of the triangles drawn go through blocks. The others do not come as such strips.
+- **Not checked:** 3x and 4x, other places than these two, Windows and macOS. The gain in speed is not measured yet.
+
 ## 2026-12-25 · Release 0.1.0 checked from its published files
 
 Version 0.1.0 is built from commit `b2c1ad9`. All six packages match `SHA256SUMS` and hold the same 249 runtime sources and 11 support files.

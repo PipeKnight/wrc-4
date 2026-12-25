@@ -126,3 +126,4 @@ vu1-add-immediate-guard.patch
 build-simd.patch
 draw-shortcuts.patch
 host-uploads.patch
+strip-blocks.patch
