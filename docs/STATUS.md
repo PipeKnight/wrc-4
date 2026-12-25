@@ -1,5 +1,20 @@
 # WRC 4 — status
 
+## 2026-12-25 · Release 0.1.0 checked from its published files
+
+Version 0.1.0 is built from commit `b2c1ad9`. All six packages match `SHA256SUMS` and hold the same 249 runtime sources and 11 support files.
+
+**The Linux AppImage with the real disc image,** on a server that was busy with other work:
+
+- A wrong file is refused, and the message names it. Setup needed 41 minutes and 263 MB: 6 minutes to build the runner, 18 to unpack and translate the
+  game's program, 17 to prepare the start of a stage. An earlier run of the same setup needed 27 minutes.
+- The game starts with the defaults and with each of the seven choices of the RecompLauncher profile. The card and `keys.ini` are where the profile says.
+- The finished runner went from power-on through a new profile and the menu into a quick race and drove there: 150 captures with the
+  software renderer, all identical with the test build, 0 misses.
+
+**Not run:** the Windows and macOS packages. Their contents, icons and version were inspected. The comparisons on a graphics card were made with the
+test build.
+
 ## 2026-12-25 · Release 0.1.0: setup from the disc, 21 new patches
 
 **Setup.** With the finished AppImage and the real disc image, on a busy server and eight efficiency cores: about 27 minutes, 280 MB. A wrong file is

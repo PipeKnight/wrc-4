@@ -8,7 +8,7 @@ I tested this build with programs that press the buttons, on Linux. **Nobody has
 - **Linux x64:** run the AppImage, or extract the tarball and run `WRC4/AppRun`.
 - **Apple Silicon, macOS 15+:** open the DMG and copy WRC4 to Applications. The ZIP contains the same app and the RecompLauncher profile. The app is ad-hoc signed.
 
-Linux and macOS need [build tools](https://github.com/PipeKnight/wrc-4/blob/v0.1.0/README.md#download-and-play). Windows downloads its tools on first use, about 320 MB. Setup compiles the game on your computer and prepares the start of a stage. That took about 27 minutes on a busy test machine with slow cores; later starts are quick. Keep the disc image available for play.
+Linux and macOS need [build tools](https://github.com/PipeKnight/wrc-4/blob/v0.1.0/README.md#download-and-play). Windows downloads its tools on first use, about 320 MB. Setup compiles the game on your computer and prepares the start of a stage. That took between 27 and 41 minutes on a test machine with slow cores that was busy with other work; later starts are quick. Keep the disc image available for play.
 
 ### Controls
 
@@ -29,9 +29,7 @@ The game needs 50 pictures a second. On eight weak processor cores (the efficien
 ### What I tested
 
 - The first two stages of a championship on Novice, Monte Carlo SS1 and SS2, each driven from the start line to the finish, with a save and a full restart in between. The times of both stages add up to the standings exactly. This was a slightly earlier build.
-- With the 128 patches, software renderer: championship, Monte Carlo SS1 from the start line to the finish with pad input only, 14th and last in 08:21.02, 0 misses, at most
-3.1 m off the path. Its five splits add up. On through result, standings and repair menu, where the game saves; a new start from power-on offered "Continue Game" and came back
-before SS2 Sigale.
+- The whole first stage with this build's code, Monte Carlo SS1, from the start line to the finish, drawn by the processor instead of the graphics card. The game saved after the repair menu, and after a new start 'Continue Game' led back to the menu for the second stage.
 - A whole quick race in Greece with an earlier build. Its replay was saved and played again after a restart.
 - Setting the game up from this disc image with the AppImage, and a start with every setting that the RecompLauncher profile offers.
 
