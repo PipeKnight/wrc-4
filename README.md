@@ -3,7 +3,7 @@
 An independent port of WRC 4 (Evolution Studios, 2004) for PlayStation 2. It compiles the game on your computer from your own disc
 and runs it in a window. It works with the European disc `SCES-52389` only.
 
-**There is no release yet and nothing to download.** The packages are only being prepared. Nobody has played the port by hand;
+Files are on the [Releases](https://github.com/PipeKnight/wrc-4/releases) page; the newest version is 0.1.0. **Nobody has played the port by hand yet**;
 the table below says what was tested and how.
 
 No game data is included. You need an image of your own disc (`.iso`).
@@ -15,8 +15,8 @@ Everything was tested with programs that press the buttons, on Linux and without
 | | |
 | --- | --- |
 | Seen working | Two stages of the championship on Novice (Monte Carlo SS1 and SS2) with saving and a restart between them, and the standings after them. A whole quick race in Greece, its replay saved and played again after a restart |
-| Setup | Not yet tested with a real disc |
-| Speed | **Slow.** At the start of a stage a test machine with weak cores reached 35 of the 50 frames per second at normal resolution |
+| Setup | From the Linux AppImage with a real disc image, and a start with each setting for RecompLauncher |
+| Speed | **Slow.** At the start of a stage a test machine with weak cores reached 35 of the 50 frames per second at normal resolution, measured with a slightly earlier build |
 | Not tested by hand | Screen, sound and films, real controllers and wheels |
 | Not tested with a disc | A real Windows PC and a Mac. There the packages were only built, and tested with a made-up program |
 | Not played | A whole rally or championship to its end, the other rallies, two players, higher difficulties, other languages |
@@ -26,15 +26,14 @@ the RecompLauncher profile covers.
 
 ## Download and play
 
-These files will exist from v0.1.0 on.
-
 | System | File | Needed first |
 | --- | --- | --- |
 | Windows x64 | `WRC4-Windows-x64.exe`, or `WRC4-Easy-Setup-Windows-x64.zip` for RecompLauncher | nothing; the first start downloads the build tools |
 | Linux x64 | `WRC4-Linux-x64.AppImage` or `.tar.gz` | Python 3.10+, Clang, CMake, Ninja, curl, SDL2 development files |
 | macOS 15 or later, Apple Silicon | `WRC4-macOS-arm64.dmg`, or the `.zip` for RecompLauncher | the same, for example `brew install cmake ninja sdl2` and Xcode's command line tools |
 
-Start it and choose your disc image. The first start builds the game, which takes a while. Later starts go straight to the game. Memory card, keys, quick saves and logs are kept in the data folder:
+Start it and choose your disc image. The first start builds the game, which took about 27 minutes on a busy test machine with slow cores and needs about 280 MB, on Windows
+about 1.2 GB more for the tools. Later starts go straight to the game. Memory card, keys, quick saves and logs are kept in the data folder:
 `%LOCALAPPDATA%\WRC4Recomp`, `~/.local/share/WRC4Recomp` or `~/Library/Application Support/WRC4Recomp`.
 
 - **F1**, or Select and Start together, opens the menu: quick saves, picture, resolution, keys, quit.

@@ -15,4 +15,6 @@ PS2_JOBS=${PS2_JOBS:-6} bash scripts/port.sh "$name" "$iso" --native-only "$@"
 code=0; python3 -B "$root/tools/vu0.py" "$backend" "$name" "$iso" || code=$?
 [ "$code" = 0 ] && exit 0
 [ "$code" = 3 ] || exit "$code"
+# The start in between has learned again: with those addresses this pass would translate packed data as code (WRC 4: a jump to 0 at frame 50).
+rm -f "games/$name/entries.txt"
 PS2_JOBS=${PS2_JOBS:-6} bash scripts/port.sh "$name" "$iso" --native-only "$@"

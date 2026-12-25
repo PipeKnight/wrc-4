@@ -2,7 +2,7 @@
 
 All items are open unless a dated entry in STATUS.md records the evidence.
 
-- [ ] Disc recognised by contents; an unrelated or truncated disc is rejected
+- [x] Disc recognised by contents; an unrelated or changed disc is rejected (2026-12-25)
 - [x] Boots to the title and menu with repeatable captures (2026-12-23, Vulkan, server only)
 - [ ] Gravel stage: finish, pace notes match corners, splits agree with the classification
 - [ ] Tarmac stage: the same
@@ -10,4 +10,9 @@ All items are open unless a dated entry in STATUS.md records the evidence.
 - [ ] Speech, engine, effects and movie audio; no underruns (needs an exclusive window)
 - [ ] Classic pad, analog triggers, wheel and pedals through the guest pad protocol
 - [ ] Vulkan renderer matches the software renderer at 1×; higher scales; 16:9
-- [ ] Windows, Linux and macOS packages; Easy Setup; RecompLauncher score of at least 5/6
+- [x] Windows x64, Linux x64 and macOS arm64 packages from one commit ([run](https://github.com/PipeKnight/wrc-4/actions/runs/51677188197), 8171497)
+- [x] Setup from the real disc with the Linux package, and a start with every launcher choice (2026-12-25)
+- [ ] Setup from a disc and first start on a real Windows PC and a real Mac
+- [ ] The profile used through RecompLauncher itself; its card with at least 5 of 6 features ([claims](LAUNCHER.md))
+- [ ] Full speed on weak processors
+- [ ] The test by hand

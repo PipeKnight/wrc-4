@@ -1,5 +1,42 @@
 # WRC 4 — status
 
+## 2026-12-25 · Release 0.1.0: setup from the disc, 21 new patches
+
+**Setup.** With the finished AppImage and the real disc image, on a busy server and eight efficiency cores: about 27 minutes, 280 MB. A wrong file is
+refused, a second start reuses the build, and the game starts with every choice of the RecompLauncher profile. The packaged runner then went from
+power-on through profile, card and menu into a stage and drove there: 150 captures, all identical with a build that started with an empty cache, 0 misses.
+
+**Full stage.** With the 128 patches, software renderer: championship, Monte Carlo SS1 from the start line to the finish with pad input only, 14th and last in 08:21.02, 0 misses, at most
+3.1 m off the path. Its five splits add up. On through result, standings and repair menu, where the game saves; a new start from power-on offered "Continue Game" and came back
+before SS2 Sigale.
+
+**Patches.** The list now has 128 entries. New since 24 December:
+
+- 14 `upstream-*.patch` files bring later MIT commits of ps2-native-recomp to the pinned revision; each names its commits and authors.
+- `vu1-add-immediate-guard`: with the new rounding toward zero, colours just below 0 turned to 255. Compiled code now keeps the one extra bit that the
+  console's adder keeps. 2,000,005 cases equal the exact model with SSE2, SSE4.1 and AVX2.
+- `setup-pixels`, `road-joins-index`, `draw-shortcuts`: less work for each shape on the graphics thread. Pictures from the graphics card at 1×, both timing scenes: 12 pairs without and with the first two, and 12 pairs of 48 and 50 patches, all identical. Not compared at 2×.
+- `road-filter-off`: `PS2_ROAD_AF=0` works again.
+- `host-uploads` (from Racing Battle): goes over to ordinary memory when uploads to an NVIDIA card become extremely slow on Linux. Both timing scenes at 1× with uploads as usual, changed over after a simulated slow upload, and always through ordinary memory: 5 captures each, all identical, and the log names the changeover.
+- `build-simd` concerns only the development scripts.
+
+VU0 programs, compiled against interpreted: 2,951,562 calls, 0 differences. VU1 the same way: both timing scenes, 15 captures, identical. Against the build
+before, at most 0.3 % of the pixels differ by more than 16 of 255; the crops with the largest differences look the same.
+
+**Software renderer and graphics card.** With the road filters off, the card comes much closer to the software renderer: pixels more than 16 of 255 off fall from
+1.9 to 0.06 % at the start line and from 0.8 to 0.08 % in one of two forest pictures. In the other one 1.9 % stay (2.6 % with the filters), nearly all along the edge of
+the car's shadow, where the shadow filter was still on. In the service area nothing changes much (0.5 %). So our road filters cause most of the difference
+on the ground.
+
+**Not taken.** `field-lines`: the game shows complete pictures of 510 lines, nothing is shifted by half a line. `achievements-bracket-path`: there are no
+achievements here yet. `vu-xgkick-delay` and its upstream version: `vu-kick-store` covers them. `riding-input`: `focus-input` is in instead.
+
+**Fixed in the development build.** `tools/build.sh` starts the game between its two passes. The addresses learned in that start belong to the unpacked game;
+the second pass used them on the packed file and translated packed data, and a run with an empty cache jumped to 0 at frame 50. The list is now deleted
+first; the same run then goes through. Players' setups never had it.
+
+**Speed** was not measured again on an idle machine. The figures below are from before these patches.
+
 ## 2026-12-24 · Championship: save, full restart, second stage; the times add up
 
 - **Save.** The game writes the championship to the card after the repair menu that follows a stage. Before that, "Continue Game" stays

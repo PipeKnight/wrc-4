@@ -1,13 +1,14 @@
 # RecompLauncher features
 
-[recomplauncher.json](../recomplauncher.json) claims five of the launcher's six features. **None has been tried with a real disc yet**, and the
-launcher itself has not been used. `tools/check_profile.py` runs the profile's own commands with a disc image; its result will be recorded here.
+[recomplauncher.json](../recomplauncher.json) claims five of the launcher's six features. "Tested" means what
+`tools/check_profile.py` did with a package on Linux: it runs the profile's own commands with a real disc image, without
+the launcher and without a real screen. The launcher itself has not been tried.
 
-| Feature | Where in the profile | Checked so far |
+| Feature | Where in the profile | Evidence |
 | --- | --- | --- |
-| Easy Setup | `inputs`, `start` | The profile lies in every package; `tools/check_artifacts.py` compares each with the source. |
-| Settings in the launcher | `settings` | Both entry points know every option the profile uses (`tests/test_tools.py`). |
-| Save backups | `saves` | Open. |
-| Setup step | `prepare` | A wrong file is refused. The setup itself is open. |
-| Checks the player's copy | `inputs.check` | The serial and the boot program are named as they are on the disc. |
+| Easy Setup | `inputs`, `start` | The profile lies at the top of the Windows and macOS ZIPs, the AppImage and the tarball; `tools/check_artifacts.py` compares each with the source. The game starts with the profile's command. |
+| Settings in the launcher | `settings` | The game started with every choice: display mode, internal resolution, controller layout. That a choice looks right on a screen is untested. |
+| Save backups | `saves` | The game puts its memory card and `keys.ini` exactly where the profile says. A restored backup is untested; the card itself keeps profile and rally after a restart. |
+| Setup step | `prepare` | It builds the game from the disc without a window, prints rising progress and ends with code 0. A second start uses the finished build. |
+| Checks the player's copy | `inputs.check` | The profile names the serial and the boot program. The setup refuses a wrong file with a `wrong-input game` line, and a changed boot program with a reason. |
 | Mods | - | Not claimed. The game has no mod support. |
