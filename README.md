@@ -35,7 +35,8 @@ the RecompLauncher profile covers.
 
 Start it and choose your disc image. The first start builds the game, which took between 16 and 41 minutes on a test machine with slow cores that was busy with other work. It needs about 280 MB, on Windows
 about 1.2 GB more for the tools. A Linux system without Clang, CMake, Ninja and the SDL2 development files, such as SteamOS, downloads 320 MB
-of build tools into the data folder; they take 1.5 GB there and change nothing in the system. Later starts go straight to the game.
+of build tools into the data folder; they take 1.5 GB there and change nothing in the system. If the data folder's path has characters such
+as `:` `,` `[` in it, the tools go to `~/.local/share/game-build-tools` instead, because CMake cannot work from such a place. Later starts go straight to the game.
 If something fails, the newest file in the folder `logs` says why. Memory card, keys, quick saves and logs are kept in the data folder:
 `%LOCALAPPDATA%\WRC4Recomp`, `~/.local/share/WRC4Recomp` or `~/Library/Application Support/WRC4Recomp`.
 

@@ -16,9 +16,10 @@ from unittest import mock
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "tools"))
 import linux_tools as tools
 
+NAME = "Game: a [2], it's #1"  # nothing in a folder's name may matter
 INSTALLER = b"""#!/bin/sh
-while [ $# -gt 0 ]; do [ "$1" = -p ] && sdk=$2; shift; done
-[ "$(find "$CONDA_PKGS_DIRS/https" -name '*.conda' | wc -l)" = 2 ] || { echo "packages are missing"; exit 1; }
+while [ $# -gt 0 ]; do [ "$1" = -p ] && sdk=$2; [ "$1" = --root-prefix ] && root=$2; shift; done
+[ "$(find "$root/pkgs/https/" -name '*.conda' | wc -l)" = 2 ] || { echo "packages are missing"; exit 1; }
 mkdir -p "$sdk/bin" "$sdk/lib"; : > "$HOME/.leftover"
 for name in clang++ clang ld.lld cmake ninja x86_64-conda-linux-gnu-ar; do printf '#!/bin/sh\\necho "$@"\\n' > "$sdk/bin/$name"; chmod +x "$sdk/bin/$name"; done
 for name in libSDL2-2.0.so.0 libSDL3.so.0 libvulkan.so.1 libstdc++.so.6; do : > "$sdk/lib/$name"; done
@@ -70,35 +71,42 @@ class LinuxTools(unittest.TestCase):
         self.enterContext(mock.patch.object(tools.time, "sleep"))
         (self.temp / "home").mkdir()
         self.enterContext(mock.patch.dict(os.environ, HOME=str(self.temp / "home")))
+        os.environ.pop("XDG_DATA_HOME", None)
         self.lines = []
 
     def provide(self, missing=("Clang",)):
         with mock.patch.object(tools, "system_tools", return_value=list(missing)), contextlib.redirect_stdout(io.StringIO()):
-            return tools.provide(self.temp / "with space", lambda part, text: self.lines.append((part, text)))
+            return tools.provide(self.temp / NAME, lambda part, text: self.lines.append((part, text)))
 
     def test_a_system_with_tools_fetches_nothing(self):
         path = os.environ["PATH"]
         self.assertFalse(self.provide(missing=()))
-        self.assertFalse(tools.use(self.temp / "with space"))
+        self.assertFalse(tools.use(self.temp / NAME))
         self.assertEqual((Server.asked, os.environ["PATH"], self.lines), ([], path, []))
 
     def test_missing_tools_are_fetched_once_and_leave_no_copies(self):
         Server.breaks = 2
         self.assertTrue(self.provide())
         self.assertTrue(any(first for _, first in Server.asked), Server.asked)  # went on where it broke off
-        home = tools.root(self.temp / "with space")
+        home = tools.root(self.temp / NAME)
         self.assertLessEqual({f.name for f in home.iterdir()}, {"sdk", "bin", "run", "ready", "micromamba"})
-        self.assertEqual(list((self.temp / "home").iterdir()), [])
+        self.assertEqual([f.name for f in (self.temp / "home").rglob("*") if f.name == ".leftover"], [])
+        self.assertTrue(home.is_relative_to(self.temp / "home/.local/share"))  # because of the folder's odd name
+        self.assertEqual(tools.root(self.temp / "a b").parent, self.temp / "a b")
         parts = [part for part, _ in self.lines]
         self.assertEqual(parts, sorted(parts))
         self.assertIn("of 0 MB", self.lines[1][1])
+        for value in (os.environ["CXX"], os.environ["CMAKE_PREFIX_PATH"], *os.environ["PATH"].split(":")[:2]):
+            self.assertRegex(value, r"^[\w/ .+-]+$")
+            self.assertTrue(os.path.exists(value))
         said = tools.subprocess.check_output([os.environ["CXX"], "x y.cpp"], text=True)
         self.assertIn(f"--sysroot={home}/bin/../sdk"[:12], said)
         self.assertTrue(said.strip().endswith("x y.cpp"))
-        self.assertEqual(shutil.which("ar"), str(home / "bin/ar"))
+        self.assertTrue(os.path.samefile(shutil.which("ar"), home / "bin/ar"))
+        self.assertTrue(os.path.samefile(shutil.which("cmake"), home / "sdk/bin/cmake"))
         Server.asked.clear()
         self.assertTrue(self.provide())
-        self.assertTrue(tools.use(self.temp / "with space"))
+        self.assertTrue(tools.use(self.temp / NAME))
         self.assertEqual(Server.asked, [])
         (home / "sdk/bin/cmake").write_text("broken")
         self.assertTrue(self.provide())
@@ -107,7 +115,7 @@ class LinuxTools(unittest.TestCase):
     def test_without_sdl2_the_game_gets_the_one_of_the_set_but_no_graphics_library(self):
         with mock.patch.object(tools.ctypes, "CDLL", side_effect=OSError):
             self.provide()
-        run = tools.root(self.temp / "with space") / "run"
+        run = tools.root(self.temp / NAME) / "run"
         self.assertEqual({f.name for f in run.iterdir()}, {"libSDL2-2.0.so.0", "libSDL3.so.0"})
         self.assertTrue(all(f.exists() for f in run.iterdir()))
 
@@ -115,13 +123,21 @@ class LinuxTools(unittest.TestCase):
         (self.temp / "shop/b.conda").write_bytes(b"something else")
         with self.assertRaisesRegex(RuntimeError, "arrived damaged.*goes on where it stopped"):
             self.provide()
-        kept = list((tools.root(self.temp / "with space") / "packages").rglob("*.conda"))
+        kept = list((tools.root(self.temp / NAME) / "packages").rglob("*.conda"))
         self.assertEqual([f.name for f in kept], ["a.conda"])
         self.server.shutdown()
         self.server.server_close()
         with self.assertRaisesRegex(RuntimeError, "could not be downloaded.*Check the internet connection"):
             self.provide()
-        self.assertFalse(tools.use(self.temp / "with space"))
+        self.assertFalse(tools.use(self.temp / NAME))
+
+    def test_a_system_with_tools_may_have_any_folder_names(self):
+        os.environ["HOME"] = str(self.temp / "a [1]")
+        self.assertIsNone(tools.root(self.temp / NAME))
+        self.assertFalse(tools.use(self.temp / NAME))
+        self.assertFalse(self.provide(missing=()))
+        with self.assertRaisesRegex(RuntimeError, "without special characters"):
+            self.provide()
 
     def test_too_little_space_is_said_before_the_download(self):
         with mock.patch.object(tools, "SPACE", 1 << 60), self.assertRaisesRegex(RuntimeError, "GB of free space"):
