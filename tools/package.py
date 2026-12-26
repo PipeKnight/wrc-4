@@ -27,7 +27,7 @@ APP_ID = f"io.github.PipeKnight.{NAME}"
 PROFILE = ROOT / "recomplauncher.json"
 PACKAGING = ROOT / "packaging"
 FOLDERS = ("cmake", "runtime", "recomp", "host", "tests")  # of the runtime
-TOOLS = ("tools/backend.py", "tools/build.py", "tools/desktop.py", "tools/disc.py", "tools/game.py", "tools/together.py", "tools/vu0.py")
+TOOLS = ("tools/backend.py", "tools/build.py", "tools/desktop.py", "tools/disc.py", "tools/game.py", "tools/linux_tools.py", "tools/linux-sdk.explicit", "tools/together.py", "tools/vu0.py")
 
 
 def text(path):
@@ -139,6 +139,11 @@ def windows(stage, app, output):
         found = subprocess.check_output([program, "--inspect-disc", "--disc", made_up], text=True).strip()
         if found != next(iter(EDITIONS)):
             raise RuntimeError(f"A made-up disc was not recognised: {found}")
+    made_up.write_bytes(b"".join(sectors(b"SLUS_207.21", gap=3000)))
+    check = subprocess.run([program, "--inspect-disc", "--disc", made_up], capture_output=True, text=True)
+    if not check.returncode or "SLUS_207.21;1, version" not in check.stderr:
+        raise RuntimeError(f"The Windows program did not say which disc it found: {check}")
+    print(f"{program.name}: recognises the game wherever SYSTEM.CNF lies, and names another disc", flush=True)
     return [program, bundle]
 
 

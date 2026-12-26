@@ -11,7 +11,7 @@ import struct
 import sys
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))  # the portable Python does not add it
-from game import EDITIONS, PROGRAM, TITLE
+from game import EDITIONS, PROGRAM, TITLE, VERSION
 
 # (stride, user data offset) in the order they are tried.
 LAYOUTS = ((2048, 0), (2352, 24), (2352, 16), (2336, 8), (2448, 24))
@@ -26,7 +26,7 @@ class Disc:
                 break
         else:
             self.file.close()
-            raise ValueError("No ISO 9660 volume in any known sector layout")
+            raise ValueError("This file is not a disc image the setup can read. Images in packed forms, such as .chd or .cso, have to be converted to .iso first")
         self.volume = self.sector(16)
         self.blocks = struct.unpack_from("<I", self.volume, 80)[0]
         lba, size = struct.unpack_from("<I4xI", self.volume, 156 + 2)
@@ -76,19 +76,21 @@ def identify(disc):
     program = boot[1].replace("\\", "/").upper()
     serial = re.fullmatch(r"([A-Z]{4})_(\d{3})\.(\d{2})", program)
     serial = "-".join((serial[1], serial[2] + serial[3])) if serial else None
+    fields = {k.upper(): v for k, v in re.findall(r"^\s*(\w+)\s*=\s*(\S+)", cnf, re.M)}
     if serial not in EDITIONS:
-        raise ValueError(f"Expected {TITLE} {', '.join(EDITIONS)}; found {serial or program}")
+        raise ValueError(f"Expected {TITLE} {', '.join(EDITIONS)}; found {serial or program}, version {fields.get('VER', 'not named')}")
     elf = disc.file_data(program)
     if elf[:4] != b"\x7fELF":
         raise ValueError(f"{program} is not an ELF program")
-    fields = {k.upper(): v for k, v in re.findall(r"^\s*(\w+)\s*=\s*(\S+)", cnf, re.M)}
     return serial, program, elf, fields
 
 
-def known(elf):
+def known(elf, fields):
     """Addresses in the unpacked game (tools/vu0.py) belong to one version of the program."""
-    if hashlib.sha256(elf).hexdigest() != PROGRAM:
-        raise ValueError("This is another version of the game, or its program was changed. Only the original disc is supported")
+    found = hashlib.sha256(elf).hexdigest()
+    if found != PROGRAM:
+        raise ValueError(f"This is another version of the game, or its program was changed: found version {fields.get('VER', 'not named')}, program "
+                         f"{found[:12]}. So far only version {VERSION} with program {PROGRAM[:12]} is supported")
 
 
 def prepare(disc, game, path, image=None):

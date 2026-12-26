@@ -33,8 +33,8 @@ def sectors(serial=b"SCES_523.89", elf=b"\x7fELF" + bytes(100), gap=0):
     volume = bytearray(2048)
     volume[:6] = b"\x01CD001"
     struct.pack_into("<I", volume, 80, 21 + gap)
-    volume[156:156 + 34] = record(b"\0", 18, 2048, 2)
     folder = record(b"\0", 18, 2048, 2) + record(b"\1", 18, 2048, 2) + record(b"SYSTEM.CNF;1", 19 + gap, len(cnf)) + record(serial + b";1", 20 + gap, len(elf))
+    volume[156:156 + 34] = record(b"\0", 18, len(folder) if gap else 2048, 2)  # the real disc gives the size in bytes, not in whole sectors
     return [*[bytes(2048)] * 16, bytes(volume), bytes(2048), folder.ljust(2048, b"\0"), *[bytes(2048)] * gap, *(d.ljust(2048, b"\0") for d in (cnf, elf))]
 
 
@@ -69,7 +69,7 @@ class Discs(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "found SLES-00001"):
             disc.identify(other)
         other.file.close()
-        with self.assertRaisesRegex(ValueError, "No ISO 9660"):
+        with self.assertRaisesRegex(ValueError, "not a disc image the setup can read"):
             disc.Disc(self.image("empty.iso", [bytes(2048)] * 20))
         short = disc.Disc(self.image("short.iso", sectors()[:20]))
         with self.assertRaisesRegex(ValueError, "truncated"):
@@ -79,8 +79,8 @@ class Discs(unittest.TestCase):
 
 class Program(unittest.TestCase):
     def test_only_the_known_program_is_accepted(self):
-        with self.assertRaisesRegex(ValueError, "another version"):
-            disc.known(b"\x7fELF" + bytes(100))
+        with self.assertRaisesRegex(ValueError, "another version.*found version 9.99, program [0-9a-f]{12}"):
+            disc.known(b"\x7fELF" + bytes(100), {"VER": "9.99"})
 
 
 class Player(unittest.TestCase):
@@ -170,6 +170,27 @@ class Player(unittest.TestCase):
             with self.subTest(name):
                 result = subprocess.run([sys.executable, "-I", "-B", ROOT / name, "--help"], capture_output=True, text=True)
                 self.assertEqual(result.returncode, 0, result.stderr)
+
+    def test_little_memory_means_fewer_compile_jobs(self):
+        real = desktop.available_memory, desktop.os.cpu_count
+        try:
+            desktop.os.cpu_count = lambda: 16
+            for free, jobs in ((None, 6), (12 << 30, 6), (2 << 30, 4), (100 << 20, 1)):
+                desktop.available_memory = lambda: free
+                self.assertEqual(desktop.compile_jobs(), jobs)
+        finally:
+            desktop.available_memory, desktop.os.cpu_count = real
+
+    def test_a_failed_setup_leaves_a_log(self):
+        with tempfile.TemporaryDirectory() as temp:
+            path = Path(temp) / "logs/setup.log"
+            with contextlib.redirect_stdout(io.StringIO()) as out, self.assertRaises(RuntimeError):
+                with desktop.Log(path):
+                    print("a step")
+                    raise RuntimeError("a reason")
+            text = path.read_text(encoding="utf-8")
+            self.assertTrue("a step" in text and "Error: a reason" in text and str(path) in out.getvalue(), text)
+            self.assertNotIn(str(Path.home()), text)
 
     def test_the_version_stands_in_one_place(self):
         import package

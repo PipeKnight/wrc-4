@@ -1,12 +1,13 @@
 # WRC 4 Recomp
 
 An independent port of WRC 4 (Evolution Studios, 2004) for PlayStation 2. It compiles the game on your computer from your own disc
-and runs it in a window. It works with the European disc `SCES-52389` only.
+and runs it in a window. It works with the European disc `SCES-52389`, version 1.00, only.
 
-Files are on the [Releases](https://github.com/PipeKnight/wrc-4/releases) page; the newest version is 0.1.1. **Nobody has played the port by hand yet**;
+Files are on the [Releases](https://github.com/PipeKnight/wrc-4/releases) page; the newest version is 0.1.2. **Nobody has played the port by hand yet**;
 the table below says what was tested and how.
 
-No game data is included. You need an image of your own disc (`.iso`).
+No game data is included. You need an image of your own disc (`.iso`). A version 2.00 and a version 1.01 exist under the same number and are not supported yet;
+the setup says which version it found.
 
 ## What works, and what nobody has tested
 
@@ -29,11 +30,13 @@ the RecompLauncher profile covers.
 | System | File | Needed first |
 | --- | --- | --- |
 | Windows x64 | `WRC4-Windows-x64.exe`, or `WRC4-Easy-Setup-Windows-x64.zip` for RecompLauncher | nothing; the first start downloads the build tools |
-| Linux x64 | `WRC4-Linux-x64.AppImage` or `.tar.gz` | Python 3.10+, Clang, CMake, Ninja, curl, SDL2 development files |
-| macOS 15 or later, Apple Silicon | `WRC4-macOS-arm64.dmg`, or the `.zip` for RecompLauncher | the same, for example `brew install cmake ninja sdl2` and Xcode's command line tools |
+| Linux x64 | `WRC4-Linux-x64.AppImage` or `.tar.gz` | Python 3.10+ and curl; the first start downloads the build tools if the system lacks them |
+| macOS 15 or later, Apple Silicon | `WRC4-macOS-arm64.dmg`, or the `.zip` for RecompLauncher | Python 3.10+, Clang, CMake, Ninja, SDL2, for example `brew install cmake ninja sdl2` and Xcode's command line tools |
 
 Start it and choose your disc image. The first start builds the game, which took between 27 and 41 minutes on a test machine with slow cores that was busy with other work. It needs about 280 MB, on Windows
-about 1.2 GB more for the tools. Later starts go straight to the game. Memory card, keys, quick saves and logs are kept in the data folder:
+about 1.2 GB more for the tools. A Linux system without Clang, CMake, Ninja and the SDL2 development files, such as SteamOS, downloads 320 MB
+of build tools into the data folder; they take 1.5 GB there and change nothing in the system. Later starts go straight to the game.
+If something fails, the newest file in the folder `logs` says why. Memory card, keys, quick saves and logs are kept in the data folder:
 `%LOCALAPPDATA%\WRC4Recomp`, `~/.local/share/WRC4Recomp` or `~/Library/Application Support/WRC4Recomp`.
 
 - **F1**, or Select and Start together, opens the menu: quick saves, picture, resolution, keys, quit.
@@ -68,5 +71,9 @@ Images, the boot program, generated code, saves and captures stay under `local/`
 - [ps2-native-recomp](https://github.com/exoteric33/ps2-native-recomp) by exoteric33, Samir Nuri and others (MIT up to 17 December 2026): the
   translator and the runtime, at a pinned revision. The `upstream-*.patch` files bring later MIT commits by ripsnort, exoteric33, Stilgear and
   AsuraSerph to it; each names its commits. The other patches are shared with my other PS2 ports.
+
+The build tools for Linux systems without any come from [conda-forge](https://conda-forge.org) and are installed with
+[micromamba](https://github.com/mamba-org/mamba). They are downloaded to the player's computer and are not part of this project's files; each
+package keeps its own licence.
 
 The icon is the game's official cover. It belongs to its owners and is not covered by the MIT licence ([details](packaging/ICON.md)).

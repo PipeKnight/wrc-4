@@ -15,22 +15,50 @@ if [ "${1:-}" = --version ]; then
     echo "WRC 4 Recomp $(cat "$root/VERSION")"
     exit 0
 fi
+if ! command -v python3 >/dev/null; then
+    said="Python 3 is missing. Install the package python3 of your system and start again."
+    echo "$said" >&2
+    if [ ! -t 2 ] && command -v kdialog >/dev/null; then kdialog --error "$said"; elif [ ! -t 2 ] && command -v zenity >/dev/null; then zenity --error --text="$said"; fi
+    exit 3
+fi
+ask() {  # a file dialog of the desktop, whichever there is
+    if command -v zenity >/dev/null; then
+        zenity --file-selection --title="$prompt" --file-filter='*.iso *.ISO'
+    else
+        kdialog --title "$prompt" --getopenfilename "$HOME" '*.iso *.ISO'
+    fi
+}
+report() {  # started from the desktop, nobody sees the terminal
+    if [ ! -t 2 ]; then
+        if command -v zenity >/dev/null; then
+            zenity --error --no-markup --text="$1" || true
+        elif command -v kdialog >/dev/null; then
+            kdialog --error "$1" || true
+        fi
+    fi
+}
+plain=
 if [ "$#" = 0 ]; then
+    plain=1
     # Started without options: use the disc image of the last time, or ask.
     disc=$(cat "$data/disc.txt" 2>/dev/null || true)
     if [ ! -f "$disc" ]; then
         if [ "$(uname -s)" = Darwin ]; then
             disc=$(osascript -e "POSIX path of (choose file with prompt \"$prompt\")") || exit 0
-        elif command -v zenity >/dev/null; then
-            disc=$(zenity --file-selection --title="$prompt" --file-filter='*.iso *.ISO') || exit 0
+        elif command -v zenity >/dev/null || command -v kdialog >/dev/null; then
+            disc=$(ask) || exit 0
         else
             echo "Start with --disc IMAGE.iso (see --help)" >&2
             exit 2
         fi
-        python3 -I -B "$root/tools/desktop.py" --inspect-disc --disc "$disc"
+        said=$(python3 -I -B "$root/tools/desktop.py" --inspect-disc --disc "$disc" 2>&1) || { echo "$said" >&2; report "$said"; exit 1; }
         mkdir -p "$data"
         printf '%s\n' "$disc" > "$data/disc.txt"
     fi
     set -- --disc "$disc"
+fi
+if [ "$plain" = 1 ] && [ "$(uname -s)" != Darwin ]; then
+    python3 -I -B "$root/tools/desktop.py" "$@" || { code=$?; report "The game could not be set up or started. The newest file in $data/logs says why."; exit $code; }
+    exit 0
 fi
 exec python3 -I -B "$root/tools/desktop.py" "$@"
