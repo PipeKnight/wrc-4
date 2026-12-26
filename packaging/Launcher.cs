@@ -11,6 +11,7 @@ using System.Security.Cryptography;
 using System.Text;
 using System.Text.RegularExpressions;
 using System.Threading;
+using System.Threading.Tasks;
 using System.Windows.Forms;
 
 [assembly: AssemblyTitle("WRC 4 Recomp")]
@@ -27,6 +28,12 @@ class Launcher {
 
     [DllImport("kernel32.dll", CharSet = CharSet.Unicode)]
     static extern uint GetShortPathName(string path, StringBuilder result, uint size);
+
+    [DllImport("kernel32.dll")]
+    static extern uint GetConsoleProcessList(uint[] list, uint size);
+
+    [DllImport("kernel32.dll")]
+    static extern bool FreeConsole();
 
     // A quick look before anything is downloaded; tools/disc.py does the full check. Returns null for the right disc.
     static string WrongDisc(string path) {
@@ -90,10 +97,16 @@ class Launcher {
             m.Groups[1].Value + m.Groups[1].Value + (m.Groups[2].Length == 0 ? "" : "\\\"")) + "\"";
     }
 
-    static int Run(string file, List<string> args) {
+    static int Run(string file, List<string> args, bool quiet = false) {
         var start = new ProcessStartInfo(file, String.Join(" ", args.ConvertAll(Quote)));
         start.UseShellExecute = false;
+        start.CreateNoWindow = start.RedirectStandardOutput = start.RedirectStandardError = quiet;
         using (var child = Process.Start(start)) {
+            if (quiet) {  // without a console the messages have to be passed on to whoever started this program
+                var said = new[] {child.StandardOutput.BaseStream.CopyToAsync(Console.OpenStandardOutput()),
+                    child.StandardError.BaseStream.CopyToAsync(Console.OpenStandardError())};
+                try { Task.WaitAll(said); } catch (AggregateException) {}
+            }
             child.WaitForExit();
             return child.ExitCode;
         }
@@ -140,6 +153,9 @@ class Launcher {
             return 0;
         }
         bool interactive = args.Count == 0;
+        // A launcher starts the finished game: no empty console window of our own beside it. One that somebody else uses, such as a terminal, stays.
+        bool quiet = args.Contains("--direct") && GetConsoleProcessList(new uint[2], 2) < 2;
+        if (quiet) FreeConsole();
         string tmp = Path.Combine(Path.GetTempPath(), "wrc-" + Guid.NewGuid().ToString("N"));
         try {
             string data = Option(args, "--data-dir");
@@ -194,7 +210,7 @@ class Launcher {
             Environment.SetEnvironmentVariable("PATH", String.Join(";", path));
             Environment.SetEnvironmentVariable("CXX", "clang++");
             args.InsertRange(0, new[] {"-I", "-B", Path.Combine(tmp, @"tools\desktop.py")});
-            int code = Run(python, args);
+            int code = Run(python, args, quiet);
             if (code != 0 && interactive) MessageBox.Show("WRC 4 stopped with an error. The console window and the logs folder in\n" +
                 data + "\nsay why.", Title);
             return code;
