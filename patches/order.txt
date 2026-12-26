@@ -135,3 +135,4 @@ light-receiver-depth.patch
 vu-program-order.patch
 any-folder.patch
 pad-layout.patch
+game-format.patch

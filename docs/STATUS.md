@@ -36,6 +36,20 @@ the output and the exit code arrive as before. Not tested: a real Windows PC and
 **Controllers without a known layout.** A pad that SDL does not know by its model was ignored. It now gets the usual layout for its shape and joins at
 its first button press; a message on the picture says so (`patches/pad-layout.patch`, from the owner's Initial D port). WRC 3 has the same code; its build and the controller tests (`ps2padtest` in three layouts, with SDL's virtual pads) passed. No real pad was tested.
 
+**The window follows the game's own 16:9 choice** (`patches/game-format.patch`). With 16:9 chosen in the game, the game squeezed its picture for a wide
+television and the window went on showing it at 4:3. The patch reads the value that the option sets; it finds it by the code that writes it, so no
+address is needed. Tested on the finished setup in a window on a 1600x900 screen without a window manager, graphics card, switched to 16:9 and back in the menu:
+
+| Window | 4:3 | 16:9 | 4:3 again |
+| --- | --- | --- | --- |
+| Not resized by the player | 960x720, filled | 1280x720, filled | 960x720, filled |
+| Resized to 800x600 | filled | same size, picture 800x450 | filled |
+| Drawn by SDL (`--presentation sdl`) | 960x720, filled | 1280x720, filled | 960x720, filled |
+| Full screen | bars at the sides | 1600x900, filled | bars at the sides |
+| `PS2_GAME_FORMAT=0` | 960x720 | nothing changes | 960x720 |
+
+Not tested: a race in 16:9, Windows and a Mac.
+
 ## 2026-12-26 · 0.1.2 published, and the trial of its files
 
 [Run 51930798286](https://github.com/PipeKnight/wrc-4/actions/runs/51930798286). Linux with an NVIDIA card; the computer was busy.

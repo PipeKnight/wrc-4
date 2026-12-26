@@ -70,7 +70,7 @@ def main():
         if not built or not loaded or int(loaded[1]) != built or "new vector programs compiled" in logs["window again"]:
             raise SystemExit(f"Vector programs were not reused:\n{logs['window again'][-4000:]}")
         print(f"Package: runner built and run at 50 Hz and in a window; {built} vector programs compiled once and reused")
-        tests = ("ps2uploadtest", "ps2startsdltest", "ps2frameclocktest", "ps2vusumtest")
+        tests = ("ps2uploadtest", "ps2startsdltest", "ps2frameclocktest", "ps2vusumtest", "ps2formattest")
         subprocess.run(["cmake", "--build", work / "build", "-j", str(args.jobs), "--target", "ps2padtest", *tests], check=True)
         for test in tests:
             subprocess.run([work / ("build/" + test + desktop.EXE)], cwd=work, check=True, timeout=120)
