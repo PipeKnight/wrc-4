@@ -7,6 +7,9 @@
 that case. Both come from the owner's Initial D port. WRC 3 has the same files: its whole setup and a start of 600 frames passed on Linux in a folder named `WRC: Rally (SD) & [2], it's 1`. For WRC 4 only the unit tests and the package check ran.
 A `#` in the path still fails with CMake 3.28, which refuses it itself; 3.31, the version that the setup downloads, accepts it.
 
+**Memory card.** A save wrote the whole 8 MB card file on the game's own thread. Now a second thread writes it, and the end of the program waits
+for it. In a test program the longest frame fell from 5.3 to 9.7 ms to 0.2 ms. Tried in WRC 3, which uses the same patch: the card and all 71 compared pictures after a save are the same as with the old code. In WRC 4 itself only the build ran.
+
 ## 2026-12-26 · 0.1.2 published, and the trial of its files
 
 [Run 51930798286](https://github.com/PipeKnight/wrc-4/actions/runs/51930798286). Linux with an NVIDIA card; the computer was busy.
