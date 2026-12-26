@@ -24,7 +24,11 @@ Nothing in it is about this game. `PS2_STRIP_BLOCKS=0` turns it off.
 - **Same results.** 18 million triangles (`ps2drawsetuptest`) equal the scalar arithmetic, compiled with AVX2, SSE4.1 and SSE2. On the graphics card, both timing scenes
   with the blocks off and on, 102 frames each at 1x and at 2x: every shape record and batch is the same, and so are all 20 pairs of pictures.
 - **Coverage.** At 1x 85 % of the shapes drawn go through blocks at the start of a stage and 74 % in the crowd: long strips, and since the second version also four corners of one colour (leaves, particles).
-- **Not checked:** 3x and 4x, other places than these two, Windows and macOS.
+- **Corrected on 26 December, before any release.** Above 1x a strip that reads a picture the game has just drawn could get the wrong kind of texture. It asked for the
+  kind before the open batch was sent. Found by the Enthusia project; its test `ps2striporder` fails with the old order (3 of 12 cases, up to 167,029 samples) and passes now.
+  Twelve scenes of this game at 2x (menus, starts, stages, replays or results), about 300 pictures each, with the blocks off and on: all batches and captures the same. None of
+  them showed the fault with the old order either.
+- **Not checked:** 3x and 4x with the game itself, Windows and macOS.
 
 ## 2026-12-25 · Release 0.1.0 checked from its published files
 

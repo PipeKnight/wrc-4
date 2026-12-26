@@ -5,9 +5,50 @@ with PRIM, also when nothing had changed. Many games send thousands of strips of
 collected in blocks of up to 64, over several GIF tags, and area, box and edge rule are worked out for eight triangles at once
 (runtime/src/gs/gpu/strips.hpp). So are strips made of loops of one colour and four times UV and
 position, as games send leaves and particles. Everything else goes the old way: other shapes and orders, textures that the open batch may have
-drawn to, the card path, traces. PRIM with an unchanged value no longer renews the setup. PS2_STRIP_BLOCKS=0 turns the blocks off, for comparing.
-tests/draw_setup.cpp compares whole strips with the scalar arithmetic (ninja ps2drawsetuptest).
+drawn to, the card path, traces. PRIM with an unchanged value no longer renews the setup. With the wide camera only shapes that may be
+instruments by their registers go one by one. PS2_STRIP_BLOCKS=0 turns the blocks off, for comparing.
+tests/draw_setup.cpp compares whole strips with the scalar arithmetic (ninja ps2drawsetuptest), tests/strip_order.cpp (by the Enthusia
+project) strips that read a picture just drawn, at 1x to 4x (ninja ps2striporder, needs a graphics card).
 
+diff --git a/CMakeLists.txt b/CMakeLists.txt
+--- a/CMakeLists.txt
++++ b/CMakeLists.txt
+@@ -369,6 +369,12 @@
+     # no game needed: ninja ps2drawsetuptest
+     add_executable(ps2drawsetuptest EXCLUDE_FROM_ALL tests/draw_setup.cpp)
+     target_include_directories(ps2drawsetuptest PRIVATE runtime/include runtime/src)
++    # strips that read what the game has just drawn, above 1x too. Needs a graphics card, no game: ninja ps2striporder
++    if(EXISTS "${PS2_WGPU_DIR}/lib/libwgpu_native.a")
++        add_executable(ps2striporder EXCLUDE_FROM_ALL tests/strip_order.cpp)
++        target_include_directories(ps2striporder PRIVATE runtime/src)
++        target_link_libraries(ps2striporder PRIVATE ps2runtime)
++    endif()
+     # shared texture decodes found by a table against the linear search it replaced. No game needed: ninja ps2decodeindextest
+     add_executable(ps2decodeindextest EXCLUDE_FROM_ALL tests/decode_index.cpp)
+     target_include_directories(ps2decodeindextest PRIVATE runtime/include runtime/src)
+diff --git a/runtime/include/ps2/wide.hpp b/runtime/include/ps2/wide.hpp
+--- a/runtime/include/ps2/wide.hpp
++++ b/runtime/include/ps2/wide.hpp
+@@ -89,12 +89,16 @@
+     camera.update(ram, size);
+ }
+ 
++// Whether shapes drawn with these registers can be instruments at all; instruments() below then looks at the corners.
++inline bool may_be_instruments(unsigned attr, std::uint64_t test, std::uint64_t frame) {
++    if (((frame >> 16) & 63u) != 8u || ((test >> 17) & 3u) != 1u || !(attr & (64u | 128u))) return false;
++    return !(attr & 16u) || (attr & 256u);
++}
++
+ template<class Vertex>
+ inline bool instruments(Vertex *out, const Vertex *in, int count, unsigned attr,
+                         std::uint64_t xyoffset, std::uint64_t test, std::uint64_t frame, std::uint64_t tex0) {
+-    if (((frame >> 16) & 63u) != 8u || ((test >> 17) & 3u) != 1u ||
+-        !(attr & (64u | 128u)) || in[0].z != 0u) return false;
+-    if ((attr & 16u) && !(attr & 256u)) return false;
++    if (!may_be_instruments(attr, test, frame) || in[0].z != 0u) return false;
+     if (count == 2 && static_cast<int>(in[1].y) - static_cast<int>(in[0].y) > 400*16)
+         return false;
+     const float ratio = active.load(std::memory_order_relaxed);
 diff --git a/runtime/src/gs/gif.cpp b/runtime/src/gs/gif.cpp
 --- a/runtime/src/gs/gif.cpp
 +++ b/runtime/src/gs/gif.cpp
@@ -252,6 +293,10 @@ diff --git a/runtime/src/gs/gpu/gpu.cpp b/runtime/src/gs/gpu/gpu.cpp
 +    Batch &b = g_batch;
 +    const bool open = !b.prims.empty() && b.key == cache.key;
 +    if (open && b.shape_count + shapes >= 65536) return false;
++    if (b.key != ~0ull && b.key != cache.key) {  // before the look at the texture below, as in draw(): what the batch drew counts as drawn by the GS from here on
++        g_why = kWhyKey;
++        emit_all();
++    }
 +    // draw() compares the texture with what the batch had drawn before each shape. Compared here with everything the batch will have drawn
 +    // after the strip: when they are apart, they are apart for every shape; when not, draw() decides one by one.
 +    if (flags & 2u) {
@@ -275,10 +320,6 @@ diff --git a/runtime/src/gs/gpu/gpu.cpp b/runtime/src/gs/gpu/gpu.cpp
 +        if (tex.overlaps(last.frame.lo, last.frame.hi) || (zwrite && tex.overlaps(last.depth.lo, last.depth.hi))) return false;
 +        // Upscaled, a shape that reads what the GS drew itself carries kUpscaledSource; whether it does is draw()'s to say.
 +        if (g_scale > 1 && (flags & 16384u) && rendered(Range{tex.lo & ~std::uint64_t{8191}, tex.hi})) return false;
-+    }
-+    if (b.key != ~0ull && b.key != cache.key) {
-+        g_why = kWhyKey;
-+        emit_all();
 +    }
 +    const std::uint32_t index = enter_batch(cache, 0);
 +    if (cache.mip[0]) (cache.mip_top ? g_mip_shapes : g_filter_shapes) += shapes;
@@ -528,7 +569,7 @@ diff --git a/runtime/src/gs/gs.cpp b/runtime/src/gs/gs.cpp
      if (gsseq()) [[unlikely]] {
          static std::uint64_t n = 0, start = std::strtoull(gsseq(), nullptr, 10);
          if (++n >= start && n < start + 100000) std::fprintf(stderr, "[gs] w %02X %016llX\n", reg, static_cast<unsigned long long>(value));
-@@ -1164,6 +1167,267 @@
+@@ -1164,6 +1167,270 @@
      return triplets * 3u;
  }
  
@@ -710,7 +751,10 @@ diff --git a/runtime/src/gs/gs.cpp b/runtime/src/gs/gs.cpp
 +// Whether strips drawn with the registers as they are can go in blocks at all.
 +static bool strips_usable(std::uint64_t attr, std::uint32_t triplet) {
 +    const bool uv = attr & 256u, sends_uv = triplet >= kStripQuads;
-+    return !cpu_raster() && uv == sends_uv && gpu::strips_on() && !trace::any() && !wide::enabled();
++    if (cpu_raster() || uv != sends_uv || !gpu::strips_on() || trace::any()) return false;
++    if (!wide::enabled()) return true;
++    const Context &c = g_state.ctx[(attr >> 9) & 1u];  // kick() moves the corners of the instruments one by one
++    return !wide::may_be_instruments(static_cast<unsigned>(attr), c.test, c.frame);
 +}
 +
 +// One run of a tag's triplets. Returns the quadwords it took: all whole triplets, or 0 when this run is not for it.
@@ -796,7 +840,7 @@ diff --git a/runtime/src/gs/gs.cpp b/runtime/src/gs/gs.cpp
  // `count` qwords of PACKED data in a row, the first for descriptor `reg` of `regs` (`nreg` of them): the same writes in the same order as
  // write_packed for each one, but one call for the run instead of one per qword. On the God of War ship (about 53,000 small triangles a
  // frame, nine qwords each) the calls, the trace check and the reloads around them took about 0.3 ms of the drawing thread a frame.
-@@ -1179,10 +1443,16 @@
+@@ -1179,10 +1446,16 @@
          return;
      }
      std::uint32_t k = 0;
@@ -934,3 +978,148 @@ diff --git a/tests/draw_setup.cpp b/tests/draw_setup.cpp
      grid_cases();
      high_cases();
      std::printf("draw set-up: %ld triangles (%ld with area), %d differ\n", g_cases, g_drawn, g_failures);
+diff --git a/tests/strip_order.cpp b/tests/strip_order.cpp
+new file mode 100644
+--- /dev/null
++++ b/tests/strip_order.cpp
+@@ -0,0 +1,140 @@
++// No game data: a triangle strip that reads a picture the GS has just drawn, set up as a block (gpu::draw_strip) and corner by corner (gpu::draw).
++// Both must leave the same samples in graphics memory at every scale. Above 1x a shape whose bilinear texture was drawn by the GS itself is
++// filtered between samples (kUpscaledSource in gpu.cpp), and a picture only counts as drawn once the batch that drew it is out. A block that asks
++// before it sends that batch off misses this for the first strip after a change of the target: motion blur at the picture's edge looked different.
++// Needs a graphics adapter. ninja ps2striporder
++#include "gs/gs.hpp"
++#include "gs/gpu/gpu.hpp"
++
++#include "ps2/cpu.hpp"
++
++#include <cstdint>
++#include <cstdio>
++#include <cstdlib>
++#include <cstring>
++#include <vector>
++
++using namespace ps2;
++using namespace ps2::gs;
++
++namespace {
++
++constexpr std::uint32_t kW = 256, kH = 128;   // both pictures: PSMCT32, 16 pages
++constexpr std::uint32_t kTo = 32;             // the page where the second one starts; the first one starts at 0
++constexpr int kRows = 8;                      // of the strip, two corners each and two more
++
++enum class Source { uploaded, just_drawn, drawn_before };
++
++std::uint64_t frame_at(std::uint32_t page) { return page | (std::uint64_t{kW / 64} << 16) | (std::uint64_t{PSMCT32} << 24); }
++
++void set_frame(State &s, std::uint32_t page) {
++    s.prmodecont = 1;
++    Context &x = s.ctx[0];
++    x.frame = frame_at(page);
++    x.zbuf = 0x100ull | (std::uint64_t{1} << 32);  // depth not written
++    x.scissor = (kW - 1ull) << 16 | ((kH - 1ull) << 48);
++    x.test = (1ull << 16) | (1ull << 17);  // depth test on, always passes
++    ++g_setup_generation;                  // as gs::write counts
++}
++
++// Slanted triangles of different colours: their edges differ from sample to sample inside a pixel.
++void draw_picture(std::uint32_t page) {
++    State s{};
++    s.prim = 3;
++    set_frame(s, page);
++    for (std::uint32_t i = 0; i < 24; ++i) {
++        Vertex v[3]{};
++        for (std::uint32_t k = 0; k < 3; ++k) {
++            v[k].x = ((i * 37 + k * 61 + k * k * 23) % kW) * 16 + (i * 5 + k * 3) % 16;
++            v[k].y = ((i * 29 + k * 47 + k * k * 31) % kH) * 16 + (i * 3 + k * 7) % 16;
++            v[k].r = static_cast<std::uint8_t>(40 + i * 53), v[k].g = static_cast<std::uint8_t>(200 - i * 31), v[k].b = static_cast<std::uint8_t>(i * 87), v[k].a = 0x80;
++            v[k].q = 1.0f;
++        }
++        gpu::draw(s, v, 3);
++    }
++}
++
++// The strip as PACKED data: ST, RGBAQ and XYZ2 for each corner. It shows the first picture's left half at twice its size.
++std::vector<Reg128> strip() {
++    std::vector<Reg128> out;
++    for (int i = 0; i < (kRows + 1) * 2; ++i) {
++        const float st[2] = {(i & 1) ? 0.5f : 0.0f, static_cast<float>(i / 2) / static_cast<float>(kRows) * 0.5f}, one = 1.0f;
++        Reg128 q{};
++        std::memcpy(&q.w[0], st, 8);
++        std::memcpy(&q.w[2], &one, 4);
++        out.push_back(q);
++        q = Reg128{};
++        q.w[0] = q.w[1] = q.w[2] = q.w[3] = 0x80;
++        out.push_back(q);
++        q = Reg128{};
++        q.w[0] = (i & 1) ? kW * 16 : 0;
++        q.w[1] = static_cast<std::uint32_t>(i / 2) * (kH / kRows) * 16;
++        out.push_back(q);
++    }
++    return out;
++}
++
++std::vector<std::uint32_t> run(Source source, bool block) {
++    std::vector<std::uint32_t> words(kMemorySize / 4, 0), clut(512, 0);
++    for (std::uint32_t y = 0; y < kH; ++y)
++        for (std::uint32_t x = 0; x < kW; ++x) words[address32(0, kW / 64, x, y) / 4] = 0x80000000u | (x * y * 2654435761u >> 8);
++    gpu::write_state(words, 1, clut);  // one value for all samples of a pixel: nothing counts as drawn
++    if (source != Source::uploaded) draw_picture(0);
++    if (source == Source::drawn_before) draw_picture(64);  // another picture in between
++    g_state = State{};
++    g_state.prim = 4u | 0x10u;  // strip, textured, STQ
++    set_frame(g_state, kTo);
++    Context &x = g_state.ctx[0];
++    x.tex0 = (std::uint64_t{kW / 64} << 14) | (std::uint64_t{PSMCT32} << 20) | (std::uint64_t{8} << 26) | (std::uint64_t{7} << 30) | (std::uint64_t{1} << 34) |
++             (std::uint64_t{1} << 35);     // 256x128 at 0, RGBA, decal
++    x.tex1 = (1ull << 5) | (1ull << 6);  // bilinear
++    const std::vector<Reg128> data = strip();
++    if (block) write_packed_run(reinterpret_cast<const std::uint8_t *>(data.data()), static_cast<std::uint32_t>(data.size()), 0x512, 3, 0);
++    else
++        for (std::size_t i = 0; i < data.size(); ++i) write_packed(0x512u >> (i % 3 * 4) & 0xFu, data[i]);
++    std::vector<std::uint32_t> all;
++    std::uint32_t scale = 1;
++    gpu::read_state(all, scale, clut);
++    const std::size_t page = std::size_t{2048} * scale * scale;
++    return {all.begin() + static_cast<std::ptrdiff_t>(kTo * page), all.begin() + static_cast<std::ptrdiff_t>((kTo + 16) * page)};
++}
++
++void set_env(const char *name, const char *value) {
++#ifdef _WIN32
++    _putenv_s(name, value);
++#else
++    setenv(name, value, 1);
++#endif
++}
++
++}  // namespace
++
++int main() {
++    std::setvbuf(stdout, nullptr, _IONBF, 0);
++    set_env("PS2_GS", "gpu");
++    set_env("PS2_STRIP_BLOCKS", "1");
++    set_env("PS2_SCALE", "1");
++    init();
++    if (gpu::mode() != gpu::Mode::primary) {
++        std::printf("strip order: no graphics adapter, nothing checked\n");
++        return 2;
++    }
++    const struct {
++        Source source;
++        const char *name;
++    } cases[] = {{Source::uploaded, "an uploaded picture"}, {Source::just_drawn, "a picture just drawn"}, {Source::drawn_before, "a picture drawn before another"}};
++    int failed = 0;
++    for (std::uint32_t scale = 1; scale <= 4; ++scale) {
++        gpu::set_scale(scale);
++        for (const auto &c : cases) {
++            const std::vector<std::uint32_t> one = run(c.source, false), block = run(c.source, true);
++            std::size_t differ = 0, empty = 0;
++            for (std::size_t i = 0; i < one.size(); ++i) differ += one[i] != block[i], empty += one[i] == 0;
++            const bool ok = !differ && !empty && one.size() == block.size() && one.size() == std::size_t{kW} * kH * scale * scale;
++            failed += !ok;
++            std::printf("%s %ux, strip reads %s: %zu of %zu samples differ, %zu empty\n", ok ? "ok  " : "FAIL", scale, c.name, differ, one.size(), empty);
++        }
++    }
++    std::printf("strip order: %d failed\n", failed);
++    return failed ? 1 : 0;
++}
