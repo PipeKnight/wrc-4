@@ -1,5 +1,15 @@
 # WRC 4 — status
 
+## 2026-12-26 · 0.1.2 published, and the trial of its files
+
+[Run 51930798286](https://github.com/PipeKnight/wrc-4/actions/runs/51930798286). Linux with an NVIDIA card; the computer was busy.
+
+- **Windows EXE** from GitHub, under Wine, with the real disc: accepted, the setup begins, another game is refused with its name and version. Wine does not run PowerShell, so the setup ends there at the
+  build tools. A whole setup on Windows is still untested.
+- **Update over 0.1.1** with the AppImage: 36 minutes; memory card and a changed `keys.ini` are the same bytes afterwards, the old build is gone. A saved championship on the old card goes on at SS2 Sigale. Pictures looked at.
+- **Without build tools.** With the programs of SteamOS's package list only, without `ar`, Python 3.14, a package of the same source: the tools were downloaded, the whole setup took 34 minutes, and a second start
+  used the finished build. With the computer's own tools nothing was downloaded; 26 minutes.
+
 ## 2026-12-26 · 0.1.2: Windows accepts the disc, and Linux needs no build tools
 
 Same patches as 0.1.1; only the launcher and the setup changed.
