@@ -1,7 +1,7 @@
 """Build the player packages of this system from a fixed list of inputs. They contain no game data and no code made from it."""
 import argparse
 import os
-from pathlib import Path
+from pathlib import Path, PurePosixPath
 import plistlib
 import re
 import shutil
@@ -26,7 +26,8 @@ if os.environ.get("RELEASE_VERSION") not in (None, "", NEXT):
 APP_ID = f"io.github.PipeKnight.{NAME}"
 PROFILE = ROOT / "recomplauncher.json"
 PACKAGING = ROOT / "packaging"
-TOOLS = ("tools/backend.py", "tools/build.py", "tools/desktop.py", "tools/disc.py", "tools/game.py", "tools/vu0.py")
+FOLDERS = ("cmake", "runtime", "recomp", "host", "tests")  # of the runtime
+TOOLS = ("tools/backend.py", "tools/build.py", "tools/desktop.py", "tools/disc.py", "tools/game.py", "tools/together.py", "tools/vu0.py")
 
 
 def text(path):
@@ -56,18 +57,35 @@ def portable_installer(source):
     return script + "\n"
 
 
+def wanted(name):
+    """Whether a file of the patched runtime belongs into a package: what the player's build reads, and the licences. Python and PowerShell scripts do not."""
+    path = PurePosixPath(name)
+    return name in ("CMakeLists.txt", "LICENSE") or path.parts[0] in FOLDERS and ".." not in path.parts and (
+        path.suffix in (".cmake", ".cpp", ".hpp", ".h", ".wgsl", ".inc") or path.name in ("LICENSE", "NOTICE", "rcheevos-LICENSE.txt"))
+
+
+def runtime_files(source):
+    """The patched runtime's files that a package takes."""
+    every = {f.relative_to(source).as_posix(): f for folder in ("", *FOLDERS) for f in ((source / folder).rglob("*") if folder else source.iterdir()) if f.is_file()}
+    files = {name: file for name, file in every.items() if wanted(name)}
+    left = {name.rsplit("/", 1)[-1]: name for name in every if name not in files}
+    names = {name.rsplit("/", 1)[-1] for name in files}
+    for name, file in files.items():  # an included file that stays behind would only fail in the player's build
+        for include in re.findall(r'^\s*#\s*include\s*"([^"]+)"', file.read_text(encoding="utf-8", errors="replace"), re.M):
+            include = include.rsplit("/", 1)[-1]
+            if include in left and include not in names:
+                raise RuntimeError(f"The package lacks {left[include]}, which {name} includes")
+    return [files[name] for name in sorted(files)]
+
+
 def support(dest, work):
     """Everything a package needs besides its entry point. The runtime is patched here, so players need no Git."""
     dest.mkdir(parents=True)
     with tempfile.TemporaryDirectory(dir=work) as temp:
         source = Path(temp) / "native"
         backend.prepare(source, work / "downloads", source_only=True)
-        files = [source / "CMakeLists.txt", source / "LICENSE"]
-        for folder in ("cmake", "runtime", "recomp", "host", "tests"):
-            files += [f for f in (source / folder).rglob("*") if f.is_file() and
-                      (f.suffix in (".cmake", ".cpp", ".hpp", ".wgsl", ".inc") or f.name in ("LICENSE", "NOTICE", "rcheevos-LICENSE.txt"))]
         with zipfile.ZipFile(dest / backend.BUNDLE.name, "w") as archive:  # fixed dates: the player's build stays valid
-            for file in sorted(files, key=lambda f: f.relative_to(source).as_posix()):
+            for file in runtime_files(source):
                 archive.writestr(zipfile.ZipInfo(file.relative_to(source).as_posix()), text(file), compress_type=zipfile.ZIP_STORED)
         if os.name == "nt":
             (dest / "portable.ps1").write_text(portable_installer(source), encoding="utf-8-sig")

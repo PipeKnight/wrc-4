@@ -127,3 +127,8 @@ build-simd.patch
 draw-shortcuts.patch
 host-uploads.patch
 strip-blocks.patch
+sound-driver.patch
+silent-clock.patch
+fullscreen-guard.patch
+vu1-exact-madd.patch
+vu-program-order.patch

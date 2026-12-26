@@ -1,4 +1,5 @@
 """Checks of the disc reader and the player's options with made-up images. No game data."""
+import contextlib
 import io
 import json
 import os
@@ -8,12 +9,14 @@ import struct
 import subprocess
 import sys
 import tempfile
+import time
 import unittest
 import zipfile
 import zlib
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "tools"))
+import desktop
 import disc
 
 
@@ -121,6 +124,42 @@ class Player(unittest.TestCase):
             with launcher_zip.open_zip(program) as archive:
                 self.assertEqual(archive.namelist(), ["VERSION", "runtime.zip"])
                 self.assertEqual(archive.read("runtime.zip"), inner.getvalue())
+
+    def test_a_card_that_cannot_be_prepared_does_not_stop_the_setup(self):
+        with tempfile.TemporaryDirectory() as temp:
+            for command in ([str(Path(temp) / "missing")], [sys.executable, "-c", "raise SystemExit(3)"], [sys.executable, "-c", "print('no card')"]):
+                with contextlib.redirect_stdout(io.StringIO()) as out:
+                    desktop.warm_card(Path(temp), command, "clang++")
+                self.assertIn("was not prepared", out.getvalue())
+
+    def test_no_part_of_the_setup_outlives_it(self):
+        part = "import subprocess,sys,time;subprocess.Popen([sys.executable,'-c','import time;time.sleep(60)']);print('up',flush=True);time.sleep(60)"
+        setup = f"import sys;sys.path.insert(0,{str(ROOT / 'tools')!r});import together;together.run([sys.executable,'-c',{part!r}])"
+        with subprocess.Popen([sys.executable, "-c", setup], stdout=subprocess.PIPE, stdin=subprocess.DEVNULL) as process:
+            self.assertEqual(process.stdout.readline().strip(), b"up")
+            process.kill()  # nothing in the setup can answer to this
+            start = time.monotonic()
+            process.stdout.read()  # ends when the last program that holds the pipe is gone
+            self.assertLess(time.monotonic() - start, 20)
+        setup = f"import sys;sys.path.insert(0,{str(ROOT / 'tools')!r});import together\nwith together.started([sys.executable,'-c','raise SystemExit(5)']) as p: p.wait()\nsys.exit(p.returncode+2)"
+        self.assertEqual(subprocess.run([sys.executable, "-c", setup]).returncode, 7)
+
+    def test_the_package_takes_sources_and_misses_no_include(self):
+        import package
+        with tempfile.TemporaryDirectory() as folder:
+            source = Path(folder)
+            (source / "runtime").mkdir()
+            (source / "tests").mkdir()
+            for name, content in (("CMakeLists.txt", ""), ("LICENSE", ""), ("README.md", ""), ("runtime/a.cpp", '#include "b.h"\n#include "far.h"\n'), ("runtime/b.h", ""),
+                                  ("runtime/NOTICE", ""), ("runtime/notes.txt", ""), ("tests/check.py", "")):
+                (source / name).write_text(content)
+            names = [f.relative_to(source).as_posix() for f in package.runtime_files(source)]
+            self.assertEqual(names, ["CMakeLists.txt", "LICENSE", "runtime/NOTICE", "runtime/a.cpp", "runtime/b.h"])
+            self.assertFalse(any(map(package.wanted, ("tests/check.py", "runtime/../a.cpp", "other/a.cpp", "a.cpp"))))
+            (source / "runtime/c.hpp").write_text('#include "table.tab"\n')
+            (source / "runtime/table.tab").write_text("")
+            with self.assertRaisesRegex(RuntimeError, "runtime/table.tab"):
+                package.runtime_files(source)
 
     def test_packaged_scripts_start_with_the_portable_python(self):
         """The Python that Windows players get does not look for modules beside a script; -I does the same here."""

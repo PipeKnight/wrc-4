@@ -19,7 +19,7 @@ import zipfile
 sys.path.insert(0, str(Path(__file__).resolve().parent))  # the portable Python does not add it
 import icons
 from launcher_zip import open_zip
-from package import NAME, NEXT, PACKAGING, PROFILE, ROOT, ROUTES, TOOLS, VERSION, text
+from package import NAME, NEXT, PACKAGING, PROFILE, ROOT, ROUTES, TOOLS, VERSION, text, wanted
 from desktop import digest
 
 EXPECTED = {"Windows-X64": (f"{NAME}-Windows-x64.exe", f"{NAME}-Easy-Setup-Windows-x64.zip"),
@@ -36,9 +36,7 @@ def need(condition, message):
 def runtime(data):
     with zipfile.ZipFile(io.BytesIO(data)) as archive:
         for name in archive.namelist():
-            top, kind = name.split("/")[0], name.rsplit(".", 1)[-1]
-            need(".." not in name and (name in ("CMakeLists.txt", "LICENSE") or top in ("cmake", "runtime", "recomp", "host", "tests") and
-                 (kind in ("cmake", "cpp", "hpp", "wgsl", "inc") or name.endswith(("/LICENSE", "/NOTICE", "/rcheevos-LICENSE.txt")))), f"Unexpected runtime file {name}")
+            need(wanted(name), f"Unexpected runtime file {name}")
         return {name: hashlib.sha256(archive.read(name)).hexdigest() for name in archive.namelist()}
 
 
@@ -83,8 +81,11 @@ def mac_icon(archive):
 
 def main():
     p = argparse.ArgumentParser(description=__doc__)
-    p.add_argument("folder", type=Path)
+    p.add_argument("folder", type=Path, help="the packages of all three systems, or the runtime.zip of one package to check only that")
     root = p.parse_args().folder
+    if root.is_file():
+        print(f"{root.name}: {len(runtime(root.read_bytes()))} runtime sources, and nothing else")
+        return
     paths = {}
     for system, names in EXPECTED.items():
         folder = root / f"{NAME}-{system}"

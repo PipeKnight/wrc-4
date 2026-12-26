@@ -20,6 +20,7 @@ import backend
 from build import EXE, ROOT
 import disc as discs
 from game import DATA, EDITIONS, NAME, ROUTES, TITLE
+import together
 import vu0
 
 CARD = NAME + ".ps2"
@@ -97,13 +98,12 @@ def unpack(slot, command, compiler, program, jobs):
     with tempfile.TemporaryDirectory(dir=slot) as temp:
         env = environment(slot, compiler, "software")
         env.update(PS2_EE_LIVE_JOBS=str(jobs), PS2_VU_INTERPRET="1", PS2_TEST_DRAW_EVERY="1000", PS2_DUMP=str(Path(temp) / "memory.bin"))
-        with log.open("wb") as stream, subprocess.Popen(
+        with log.open("wb") as stream, together.started(
                 [*command, "--game-dir", temp, "--quick-dir", temp, "--no-record", "--misses", Path(temp) / "misses.txt", "--rtc", "17000",
                  "--frames", str(vu0.FRAMES)], env=env, stdout=stream, stderr=subprocess.STDOUT) as game:
             started, shown = time.monotonic(), 0
             while game.poll() is None:
                 if time.monotonic() - started > 5400:
-                    game.kill()
                     raise RuntimeError(f"Translating the game took too long; see {log}")
                 time.sleep(0.5)
                 files = [f.suffix for f in (slot / "ee").glob("work-*/*")]
@@ -136,9 +136,9 @@ def warm(slot, command, compiler):
         with tempfile.TemporaryDirectory(dir=slot) as temp:
             log = slot / f"warm-{name}.log"
             with log.open("wb") as stream:
-                subprocess.run([*command, "--game-dir", temp, "--quick-dir", temp, "--no-record", "--misses", Path(temp) / "misses.txt",
+                together.run([*command, "--game-dir", temp, "--quick-dir", temp, "--no-record", "--misses", Path(temp) / "misses.txt",
                                 "--memcard", str(Path(temp) / "card.ps2"), "--rtc", "17000",  # the clock the route was recorded with
-                                "--frames", str(frames), *presses], env=env, stdout=stream, stderr=subprocess.STDOUT, check=True,
+                                "--frames", str(frames), *presses], env=env, stdout=stream, stderr=subprocess.STDOUT,
                                timeout=3600)
             missed = (Path(temp) / "misses.txt").exists()
         text = log.read_text(errors="replace")
@@ -155,12 +155,29 @@ def warm(slot, command, compiler):
     print(f"{programs} vector programs ready", flush=True)
 
 
+def warm_card(slot, command, compiler, api="auto"):
+    """Let the graphics driver compile the game's shaders now. Otherwise it does so at the first start, behind a black window. The driver keeps them
+    for later starts, if it has a cache; NVIDIA's on Linux keeps them apart by DISPLAY, so the environment stays as it is. Never a reason to fail."""
+    progress(0.99, "Preparing the graphics card")
+    env = environment(slot, compiler, api)
+    env.update(SDL_VIDEODRIVER="dummy", SDL_AUDIODRIVER="dummy", PS2_NO_SDL_PICTURE="1")  # no window, but the card draws
+    log = slot / "warm-card.log"
+    try:
+        with tempfile.TemporaryDirectory(dir=slot, ignore_cleanup_errors=True) as temp, log.open("wb") as stream:
+            together.run([*command, "--game-dir", temp, "--quick-dir", temp, "--no-record", "--misses", Path(temp) / "misses.txt", "--window",
+                            "--frames", "2"], env=env, stdout=stream, stderr=subprocess.STDOUT, timeout=180)
+        ready = " on " in "".join(re.findall(r"^\[gpu\] .*", log.read_text(errors="replace"), re.M))
+    except (OSError, subprocess.SubprocessError):
+        ready = False
+    print("Graphics card ready" if ready else f"The graphics card was not prepared, so the first start can take longer; see {log}", flush=True)
+
+
 def runner_command(slot, info, image):
     return [str(slot / RUNNER), str(slot / "game" / info["program"]), "--disc", str(image), info["video"]]
 
 
 def compile_runner(args, slot, base, start, share, least):
-    with subprocess.Popen([sys.executable, "-I", "-B", ROOT / "tools/build.py", "--work", slot, "--downloads", base / "downloads", "--jobs", str(args.jobs),
+    with together.started([sys.executable, "-I", "-B", ROOT / "tools/build.py", "--work", slot, "--downloads", base / "downloads", "--jobs", str(args.jobs),
                            "--cpu", args.cpu], stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, encoding="utf-8", errors="replace") as build:
         shown = 0.0
         for line in build.stdout:
@@ -213,6 +230,8 @@ def setup(args):
     progress(0.64, "Adding the first vector unit's programs")
     compile_runner(args, slot, base, 0.64, 0.07, 3)
     warm(slot, command, compiler)
+    if args.api != "software":
+        warm_card(slot, command, compiler, args.api)
     files = [slot / RUNNER, slot / "game" / program, *(slot / "build").glob("*.dll"), *(slot / "vu").glob("*" + LIB), *(slot / "ee").glob("*" + LIB),
              *(slot / "ee").glob("*.mark")]
     part = slot / "ready.part"
