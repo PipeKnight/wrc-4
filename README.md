@@ -33,7 +33,7 @@ the RecompLauncher profile covers.
 | Linux x64 | `WRC4-Linux-x64.AppImage` or `.tar.gz` | Python 3.10+ and curl; the first start downloads the build tools if the system lacks them |
 | macOS 15 or later, Apple Silicon | `WRC4-macOS-arm64.dmg`, or the `.zip` for RecompLauncher | Python 3.10+, Clang, CMake, Ninja, SDL2, for example `brew install cmake ninja sdl2` and Xcode's command line tools |
 
-Start it and choose your disc image. The first start builds the game, which took between 27 and 41 minutes on a test machine with slow cores that was busy with other work. It needs about 280 MB, on Windows
+Start it and choose your disc image. The first start builds the game, which took between 16 and 41 minutes on a test machine with slow cores that was busy with other work. It needs about 280 MB, on Windows
 about 1.2 GB more for the tools. A Linux system without Clang, CMake, Ninja and the SDL2 development files, such as SteamOS, downloads 320 MB
 of build tools into the data folder; they take 1.5 GB there and change nothing in the system. Later starts go straight to the game.
 If something fails, the newest file in the folder `logs` says why. Memory card, keys, quick saves and logs are kept in the data folder:

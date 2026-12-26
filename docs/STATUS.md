@@ -1,5 +1,19 @@
 # WRC 4 — status
 
+## 2026-12-26 · 0.1.2: Windows accepts the disc, and Linux needs no build tools
+
+Same patches as 0.1.1; only the launcher and the setup changed.
+
+- **Windows refused the right disc** in 0.1.0 and 0.1.1 ([issue 1](https://github.com/PipeKnight/wrc-3/issues/1)). `packaging/Launcher.cs` divided the size of the root directory by 2048 and looked at
+  that many sectors. The real disc gives 266 bytes, so it looked at none. The cause was found in my Battle Gear 3 port. The made-up test disc had a directory of one whole sector and hid it; now it has the
+  real disc's form, and the Windows package is also tested with another game's disc.
+- **Checked with the EXE itself** under Wine, compiled with the C# compiler of Wine-Mono, with the real disc image: 0.1.1 refuses it, the new one accepts it, begins the setup and refuses another game.
+  The published EXE is compiled on GitHub with Microsoft's compiler. Linux and macOS use `tools/disc.py`, which reads the directory correctly.
+- **Refused discs** are named with their program and version. PCSX2's disc database lists further versions under the same serial, which this port refuses: only version 1.00 is accepted.
+- **Linux without build tools.** Without Clang the setup of 0.1.1 ended at once; the package list of SteamOS 3.9.10 has no Clang, CMake or Ninja. The common form comes from my Initial D: Special Stage port
+  (`tools/linux_tools.py`, `tools/linux-sdk.explicit`), where the whole setup ran with SteamOS's programs only. Here its unit tests pass, also with Python 3.14.
+- **Not checked:** a real Windows PC, a real SteamOS, an AMD card; the whole setup of this game without build tools.
+
 ## 2026-12-26 · 0.1.1 published, and the trial of its files
 
 [Run 51905369361](https://github.com/PipeKnight/wrc-4/actions/runs/51905369361). The finished AppImage with the real disc, on Linux with an NVIDIA card; the computer was busy.
