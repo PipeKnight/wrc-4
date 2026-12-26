@@ -149,7 +149,7 @@ def environment(slot, compiler, api="auto"):
     return env
 
 
-def unpack(slot, command, compiler, program, jobs):
+def unpack(slot, command, compiler, jobs):
     """Start the game for a second without a window. It unpacks itself; the runner translates it, which takes minutes, and writes the
     memory out, where tools/vu0.py finds the programs of the first vector unit."""
     (slot / "ee").mkdir(exist_ok=True)
@@ -173,8 +173,8 @@ def unpack(slot, command, compiler, program, jobs):
         text = log.read_text(errors="replace")
         if game.returncode or f"stopped after {vu0.FRAMES} frames" not in text or not list((slot / "ee").glob("*" + LIB)):
             raise RuntimeError(f"The game could not be translated; see {log}")
-        if not vu0.cut(Path(temp) / "memory.bin", program, slot / "game/vu0"):
-            raise RuntimeError("The first vector unit's programs were not found in memory")
+        if not vu0.cut(Path(temp) / "memory.bin", slot / "game/vu0"):
+            print("This version of the game has other programs for the first vector unit. They are interpreted, which is slower", flush=True)
 
 
 def warm(slot, command, compiler):
@@ -268,7 +268,6 @@ def setup(args):
     try:
         source = discs.Disc(args.disc)
         serial, program, elf, fields = discs.identify(source)
-        discs.known(elf, fields)
     except ValueError as error:
         raise WrongDisc(error)
     if sys.platform == "linux":
@@ -289,6 +288,8 @@ def setup(args):
     elif missing := [name for name, tool in (("Clang (clang++)", compiler), ("CMake", shutil.which("cmake")), ("Ninja", shutil.which("ninja"))) if not tool]:
         raise RuntimeError(f"This system lacks {', '.join(missing)}. The setup needs them to compile the game; the README says how to install them")
     progress(0.03, f"Reading {TITLE} {serial}")
+    if note := discs.other_version(elf, fields):
+        print(note, flush=True)
     discs.prepare(source, slot / "game", args.disc, image)
     (slot / "ready.json").unlink(missing_ok=True)
     for old in ("vu", "ee", "game/vu0"):  # may hold half-written files of an interrupted setup
@@ -297,7 +298,7 @@ def setup(args):
     progress(0.04, "Building the runner")
     compile_runner(args, slot, base, 0.04, 0.25, 80)  # 80: the runner, not the small translator
     progress(0.30, "Translating the unpacked game; this takes several minutes")
-    unpack(slot, command, compiler, program, args.jobs)
+    unpack(slot, command, compiler, args.jobs)
     progress(0.64, "Adding the first vector unit's programs")
     compile_runner(args, slot, base, 0.64, 0.07, 3)
     warm(slot, command, compiler)
@@ -371,9 +372,7 @@ def main():
         p.error("--jobs and --frames take positive numbers")
     args.disc = args.disc.resolve(strict=True)
     if args.inspect_disc:
-        serial, _, elf, fields = discs.identify(discs.Disc(args.disc))
-        discs.known(elf, fields)
-        print(serial)
+        print(discs.identify(discs.Disc(args.disc))[0])
         return
     args.data_dir = args.data_dir.resolve()
     args.setup_dir = (args.setup_dir or args.data_dir / "cache/setup").resolve()

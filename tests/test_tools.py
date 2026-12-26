@@ -1,5 +1,6 @@
 """Checks of the disc reader and the player's options with made-up images. No game data."""
 import contextlib
+import hashlib
 import io
 import json
 import os
@@ -11,6 +12,7 @@ import sys
 import tempfile
 import time
 import unittest
+from unittest import mock
 import zipfile
 import zlib
 
@@ -18,6 +20,7 @@ ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "tools"))
 import desktop
 import disc
+import vu0
 
 
 def record(name, lba, size, flags=0):
@@ -78,9 +81,24 @@ class Discs(unittest.TestCase):
 
 
 class Program(unittest.TestCase):
-    def test_only_the_known_program_is_accepted(self):
-        with self.assertRaisesRegex(ValueError, "another version.*found version 9.99, program [0-9a-f]{12}"):
-            disc.known(b"\x7fELF" + bytes(100), {"VER": "9.99"})
+    def test_another_version_is_named_and_not_refused(self):
+        self.assertRegex(disc.other_version(b"\x7fELF" + bytes(100), {"VER": "9.99"}), "is version 9.99, program [0-9a-f]{12}. The port was tested with")
+
+    def test_the_first_vector_unit_block_is_found_at_any_address(self):
+        load = bytes(4) + b"\0\0\0\x4a", bytes(4) + b"\0\1\7\x4a"
+        code = bytes(range(256)) * 8, b"rest" * 14
+        block = (code[0] + code[1]).ljust(vu0.SIZE, b"\0")
+        digest = hashlib.sha256(block).hexdigest()
+        with tempfile.TemporaryDirectory() as temp, mock.patch.dict(vu0.BLOCKS, {digest: ("A_0000", "B_0008")}):
+            for before in (0, 24, 70000):  # the lone first code is a trap
+                memory = load[0] + bytes(before) + load[0] + code[0] + load[1] + code[1] + bytes(99)
+                self.assertEqual(vu0.find(memory), (digest, block))
+            file, folder = Path(temp) / "memory.bin", Path(temp) / "vu0"
+            file.write_bytes(memory)
+            self.assertFalse(vu0.ready(folder))
+            self.assertTrue(vu0.cut(file, folder) and vu0.ready(folder))
+            for changed in (memory.replace(b"rest", b"Rest", 1), memory[:-160], b""):
+                self.assertIsNone(vu0.find(changed))
 
 
 class Player(unittest.TestCase):

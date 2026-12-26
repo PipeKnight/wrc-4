@@ -10,5 +10,5 @@ the launcher and without a real screen. The launcher itself has not been tried.
 | Settings in the launcher | `settings` | The game started with every choice: display mode, internal resolution, controller layout. That a choice looks right on a screen is untested. |
 | Save backups | `saves` | The game puts its memory card and `keys.ini` exactly where the profile says. A restored backup is untested; the card itself keeps profile and rally after a restart. |
 | Setup step | `prepare` | It builds the game from the disc without a window, prints rising progress and ends with code 0. A second start uses the finished build. |
-| Checks the player's copy | `inputs.check` | The profile names the serial and the boot program. The setup refuses a wrong file with a `wrong-input game` line, and a changed boot program with a reason. |
+| Checks the player's copy | `inputs.check` | The profile names the serial and the boot program. The setup refuses a wrong file with a `wrong-input game` line, and names an untested version of the game in its log (0.1.2 still refuses one). |
 | Mods | - | Not claimed. The game has no mod support. |

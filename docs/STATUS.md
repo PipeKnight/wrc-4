@@ -10,6 +10,23 @@ A `#` in the path still fails with CMake 3.28, which refuses it itself; 3.31, th
 **Memory card.** A save wrote the whole 8 MB card file on the game's own thread. Now a second thread writes it, and the end of the program waits
 for it. In a test program the longest frame fell from 5.3 to 9.7 ms to 0.2 ms. Tried in WRC 3, which uses the same patch: the card and all 71 compared pictures after a save are the same as with the old code. In WRC 4 itself only the build ran.
 
+**Other versions of the disc.** The setup refused every version but 1.00, because it cut the first vector unit's programs out of memory at a fixed
+address. `tools/vu0.py` now finds that block by its form and checks its contents. A version without the known block is set up too; these
+programs are then interpreted, which is slower; that path was only tested with made-up data.
+
+Tried with a modified copy of 1.01 (Russian text, repacked; described under 2026-12-23): the whole setup (1,672 s on the busy test machine) found the block at
+another address and compiled 213 vector programs. A run of 14,700 frames with the button route of 1.00, drawn in software, went through the
+profile and the menus into a quick race on gravel and drove two minutes of it. The 35 pictures looked at show no fault. Not tried with 1.01: the
+retail disc, saving, a finished stage, the graphics card and speed.
+
+| Disc | Known from | State |
+| --- | --- | --- |
+| `SCES-52389` 1.00, Europe | own image, 2,892,953,600 bytes | tested |
+| `SCES-52389` 1.01, Europe | public disc database, 2,912,321,536 bytes | accepted from 0.1.3 on; only a modified copy was tried, see above |
+| `SCES-52389` 2.00, Europe | public disc database, 1,871,708,160 bytes | accepted from 0.1.3 on, never tried: no copy here |
+| `SLPM-65975` 1.02 and 2.00, Japan | public disc database | another serial, refused |
+| `SCED-52869`, `SCED-52945`, `SCED-52880`; `TCES-52389` | public lists | demos and a beta, refused |
+
 ## 2026-12-26 · 0.1.2 published, and the trial of its files
 
 [Run 51930798286](https://github.com/PipeKnight/wrc-4/actions/runs/51930798286). Linux with an NVIDIA card; the computer was busy.

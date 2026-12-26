@@ -85,12 +85,13 @@ def identify(disc):
     return serial, program, elf, fields
 
 
-def known(elf, fields):
-    """Addresses in the unpacked game (tools/vu0.py) belong to one version of the program."""
+def other_version(elf, fields):
+    """A sentence for the log if this is not the version the port was tested with. Nothing in the port depends on the version."""
     found = hashlib.sha256(elf).hexdigest()
-    if found != PROGRAM:
-        raise ValueError(f"This is another version of the game, or its program was changed: found version {fields.get('VER', 'not named')}, program "
-                         f"{found[:12]}. So far only version {VERSION} with program {PROGRAM[:12]} is supported")
+    if found == PROGRAM:
+        return None
+    return (f"This disc is version {fields.get('VER', 'not named')}, program {found[:12]}. The port was tested with version {VERSION}, "
+            f"program {PROGRAM[:12]}. The setup goes on; please report what does not work")
 
 
 def prepare(disc, game, path, image=None):

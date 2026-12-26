@@ -57,7 +57,7 @@ class Launcher {
                 // Name what is there: a report with this line tells which disc it was.
                 Match boot = Regex.Match(start, @"BOOT2\s*=\s*([\x21-\x7e]{1,60})"), version = Regex.Match(start, @"VER\s*=\s*([\x21-\x7e]{1,20})");
                 return "This disc starts " + (boot.Success ? boot.Groups[1].Value : "no PlayStation 2 program") + ", version " +
-                    (version.Success ? version.Groups[1].Value : "not named") + ". Expected WRC 4, Europe, SCES-52389: cdrom0:\\SCES_523.89;1, version 1.00.";
+                    (version.Success ? version.Groups[1].Value : "not named") + ". Expected WRC 4, Europe, SCES-52389: cdrom0:\\SCES_523.89;1.";
             }
         }
         return "This file is not a PlayStation 2 disc image (.iso).";
