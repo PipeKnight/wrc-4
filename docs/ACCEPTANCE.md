@@ -13,6 +13,6 @@ All items are open unless a dated entry in STATUS.md records the evidence.
 - [x] Windows x64, Linux x64 and macOS arm64 packages from one commit ([run](https://github.com/PipeKnight/wrc-4/actions/runs/51677188197), 8171497)
 - [x] Setup from the real disc with the Linux package, and a start with every launcher choice (2026-12-25)
 - [ ] Setup from a disc and first start on a real Windows PC and a real Mac
-- [ ] The profile used through RecompLauncher itself; its card with at least 5 of 6 features ([claims](LAUNCHER.md))
+- [ ] The profile used through RecompLauncher itself; its card with all 4 of 4 features (0.1.2 had 3 of 4 on 2026-12-26, [claims](LAUNCHER.md))
 - [ ] Full speed on weak processors
 - [ ] The test by hand
