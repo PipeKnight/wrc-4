@@ -43,6 +43,8 @@ If something fails, the newest file in the folder `logs` says why. Memory card, 
 
 - **F1**, or Select and Start together, opens the menu: quick saves, picture, resolution, keys, quit.
 - `--controls racing-triggers` puts accelerator and brake on the triggers and leaves the buttons free; `--controls wheel` is for wheels.
+- A controller that is not known by its model joins when you press a button on it (from 0.1.3 on). If its buttons are in the wrong places, F1, Change keys
+  swaps them. If a pad has an X-input mode, that one is always known.
 - `--scale 1` or `--scale low-spec` helps slow computers. `--help` lists every option.
 
 ## How it is built
