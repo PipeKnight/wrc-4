@@ -47,7 +47,7 @@ def portable_installer(source):
     script = (source / "scripts/portable.ps1").read_text(encoding="utf-8-sig")
     script = script[script.index("param("):]
     script = script.replace("$repo = Split-Path -Parent $PSScriptRoot", "$repo = Split-Path -Parent $Dir")
-    script = script[:script.index("    @{ Name = 'mingit'")].rstrip().removesuffix(",") + "\n" + script[script.index(")\n# Space to have free"):]
+    script = script[:script.index("    @{ Name = 'mingit'")].rstrip().removesuffix(",") + "\n)\n" + script[script.index("# Space to have free"):]
     script = script[:script.index("    if ($tool.Name -eq 'mingit')")] + script[script.index("    Set-Content -LiteralPath (Marker $tool)"):]
     script = script[:script.index("function Write-EnvFiles")] + script[script.index("function Show-Version"):]
     script = "\n".join(line for line in script.splitlines() if not line.strip().startswith(
@@ -60,7 +60,7 @@ def portable_installer(source):
 def wanted(name):
     """Whether a file of the patched runtime belongs into a package: what the player's build reads, and the licences. Python and PowerShell scripts do not."""
     path = PurePosixPath(name)
-    return name in ("CMakeLists.txt", "LICENSE") or path.parts[0] in FOLDERS and ".." not in path.parts and (
+    return name in ("CMakeLists.txt", "LICENSE", "PIPEKNIGHT") or path.parts[0] in FOLDERS and ".." not in path.parts and (
         path.suffix in (".cmake", ".cpp", ".hpp", ".h", ".wgsl", ".inc") or path.name in ("LICENSE", "NOTICE", "rcheevos-LICENSE.txt"))
 
 

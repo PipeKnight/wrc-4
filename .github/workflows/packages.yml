@@ -4,9 +4,13 @@ on:
   workflow_dispatch:
     inputs:
       version:
-        description: Release version, such as 0.1.0. Leave it empty for a development build. Nothing is published.
+        description: Release version, such as 0.1.0. Leave it empty for a development build.
         type: string
         default: ""
+      publish:
+        description: Publish the verified version as a GitHub Release from main
+        type: boolean
+        default: false
       macos_runner:
         description: Apple Silicon runner image
         type: choice
@@ -36,10 +40,19 @@ jobs:
     runs-on: ${{ matrix.os }}
     timeout-minutes: 60
     env:
+      PIPEKNIGHT_PS2_SOURCE: ${{ github.workspace }}/.ps2nr
       CXX: clang++
       MACOSX_DEPLOYMENT_TARGET: "15.0"
     steps:
       - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: actions/checkout@v7
+        with:
+          repository: PipeKnight/ps2nr
+          ref: e5728d994ca47bf59c842d82a982723facb08b56
+          path: .ps2nr
+          persist-credentials: false
       - uses: actions/setup-python@v7
         with:
           python-version: "3.12"
@@ -127,7 +140,7 @@ jobs:
           path: local/artifacts
       - run: python3 -B tools/check_artifacts.py local/artifacts
 
-  # Collects the files of a release and signs where they come from. It creates no release: that is done by hand from its result.
+  # Verify and attest the version before optional publication.
   release:
     if: inputs.version != '' && github.ref == 'refs/heads/main'
     needs: compare
@@ -177,3 +190,27 @@ jobs:
           if-no-files-found: error
           compression-level: 0
           retention-days: 30
+
+  publish:
+    if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main' && inputs.version != '' && inputs.publish
+    needs: release
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
+        with:
+          name: release-${{ inputs.version }}
+      - name: Publish the verified packages at the tested commit
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          [[ "$RELEASE_VERSION" =~ ^[0-9]+[.][0-9]+[.][0-9]+$ ]]
+          (cd release && sha256sum --strict -c SHA256SUMS)
+          tag="v$RELEASE_VERSION"
+          test "$(gh api "repos/$GITHUB_REPOSITORY/commits/main" --jq .sha)" = "$GITHUB_SHA"
+          existing=$(gh api "repos/$GITHUB_REPOSITORY/git/matching-refs/tags/$tag" --jq ".[] | select(.ref == \"refs/tags/$tag\") | .ref")
+          test -z "$existing"
+          gh release create "$tag" release/* --repo "$GITHUB_REPOSITORY" \
+            --target "$GITHUB_SHA" --notes-file notes.md --title "$tag"

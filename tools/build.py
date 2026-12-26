@@ -67,7 +67,7 @@ def main():
     build = work / "build"
     configure = ["cmake", "-S", src, "-B", build, "-G", "Ninja", "-DCMAKE_BUILD_TYPE=Release",
                  f"-DCMAKE_CXX_COMPILER={compiler}", f"-DCMAKE_CXX_FLAGS={FLAGS[args.cpu]}",
-                 "-DCMAKE_REQUIRE_FIND_PACKAGE_SDL2=ON"]
+                 "-DPS2_REQUIRE_SDL2=ON"]
     make = ["cmake", "--build", build, "-j", args.jobs, "--target"]
     cache = build / "CMakeCache.txt"
     if cache.exists() and f"CMAKE_HOME_DIRECTORY:INTERNAL={src.as_posix()}\n" not in cache.read_text():

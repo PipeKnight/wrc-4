@@ -1,5 +1,19 @@
 # WRC 4 Recomp
 
+## Building with ps2nr
+
+This checkout uses [PipeKnight/ps2nr](https://github.com/PipeKnight/ps2nr)
+at `e5728d994ca47bf59c842d82a982723facb08b56`. Clone it beside this repository or set
+`PIPEKNIGHT_PS2_SOURCE` to the checkout. Setup exports the game profile and verifies its
+SHA-256 offline. `patches/` records the original changes; the ps2nr profile replaces
+that patch series. The migration is still undergoing gameplay and platform checks.
+The release information below describes the earlier public builds.
+The Packages workflow builds on relevant pushes to `main`. To prepare a release,
+run it on `main` with the version in `tools/package.py`. Select **publish** only
+to create the GitHub Release after verification. Credit to PipeKnight, Samir Nuri and exoteric33
+for the MIT runtime and adaptations (see `LICENSE` and `patches/LICENSE`).
+
+
 An independent port of WRC 4 (Evolution Studios, 2004) for PlayStation 2. It compiles the game on your computer from your own disc
 and runs it in a window. It works with the European disc `SCES-52389` and was tested with version 1.00.
 
@@ -66,15 +80,14 @@ tools/build.sh wrc-4 IMAGE                        # the build that the test scri
 python3 tools/probe.py local/backend wrc-4 IMAGE local/qa/boot --frames 2000 --press 1900:cross:12
 ```
 
-The backend is [ps2-native-recomp](https://github.com/exoteric33/ps2-native-recomp), pinned in `tools/backend.py`, with the patches in
-`patches/order.txt`. For the Windows package see [docs/WINDOWS-PACKAGE.md](docs/WINDOWS-PACKAGE.md). What carries over from my WRC: Rally Evolved
+The backend is [ps2nr](https://github.com/PipeKnight/ps2nr), pinned in `tools/backend.py`. The SDK includes the adapted game profile. For the Windows package see [docs/WINDOWS-PACKAGE.md](docs/WINDOWS-PACKAGE.md). What carries over from my WRC: Rally Evolved
 port is in [docs/CARRY-OVER.md](docs/CARRY-OVER.md).
 
 Images, the boot program, generated code, saves and captures stay under `local/`, outside Git.
 
 ## Credits
 
-- [ps2-native-recomp](https://github.com/exoteric33/ps2-native-recomp) by exoteric33, Samir Nuri and others (MIT up to 17 December 2026): the
+- The original ps2-native-recomp by exoteric33, Samir Nuri and others (MIT up to 17 December 2026): the
   translator and the runtime, at a pinned revision. The `upstream-*.patch` files bring later MIT commits by ripsnort, exoteric33, Stilgear and
   AsuraSerph to it; each names its commits. The other patches are shared with my other PS2 ports.
 

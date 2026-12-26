@@ -156,7 +156,9 @@ def unpack(slot, command, compiler, jobs):
     log = slot / "unpack.log"
     with tempfile.TemporaryDirectory(dir=slot) as temp:
         env = environment(slot, compiler, "software")
-        env.update(PS2_EE_LIVE_JOBS=str(jobs), PS2_VU_INTERPRET="1", PS2_TEST_DRAW_EVERY="1000", PS2_DUMP=str(Path(temp) / "memory.bin"))
+        # ps2nr can finish the 60 frames while the unpacked EE code is still compiling.
+        env.update(PS2_EE_LIVE_JOBS=str(jobs), PS2_EE_LIVE_DRAIN="1", PS2_EE_LIVE_DRAIN_SECONDS="1800", PS2_VU_INTERPRET="1",
+                   PS2_TEST_DRAW_EVERY="1000", PS2_DUMP=str(Path(temp) / "memory.bin"))
         with log.open("wb") as stream, together.started(
                 [*command, "--game-dir", temp, "--quick-dir", temp, "--no-record", "--misses", Path(temp) / "misses.txt", "--rtc", "17000",
                  "--frames", str(vu0.FRAMES)], env=env, stdout=stream, stderr=subprocess.STDOUT) as game:
