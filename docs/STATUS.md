@@ -1,5 +1,15 @@
 # WRC 4 — status
 
+## 2026-12-26 · 0.1.1 published, and the trial of its files
+
+[Run 51905369361](https://github.com/PipeKnight/wrc-4/actions/runs/51905369361). The finished AppImage with the real disc, on Linux with an NVIDIA card; the computer was busy.
+
+- **Update over 0.1.0:** the published 0.1.0 first started from its own folder. The new setup took 17 minutes; memory card and a changed `keys.ini` were the same bytes afterwards.
+- **Setup in an empty home folder:** 26 minutes. Nothing of either setup was left running.
+- **Starts on the graphics card:** the AppImage in a window from both folders, up to the language menu. The compiled game from power-on into a quick race in Greece, SS3. With a second saved card, *Continue Game* leads to SS2 Sigale; the card used for the update had no championship to continue. Pictures looked at.
+- **Little driving:** the race run ends shortly after the car sets off.
+- **Speed against 0.1.0** could not be judged: the other work on the computer changed it more than the version did.
+
 ## 2026-12-26 · What is new in 0.1.1, and how it was checked
 
 Linux, graphics card (RTX 4000 SFF), test build with the patch list of this version. 0.1.0 was built again from its own list for comparison. The game's PAL version, 50 Hz.
