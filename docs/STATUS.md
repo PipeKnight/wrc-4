@@ -2,6 +2,11 @@
 
 ## 2026-12-26 · In work for 0.1.3
 
+**New default keys.** `patches/driving-keys.patch` from the Rally Evolved port. The game's page (pause menu, Options, Controls, Configurations) names throttle and brake on the right stick as well.
+Tried from a saved stage start: right stick up drives, down brakes and reverses, neither moves the pause menu; L2 looks back; Triangle changes the view and goes back a page. Start pauses and goes on,
+but Start and Triangle together did not pause in three tries, so Esc is Start alone, unlike in Rally Evolved and WRC 3. Select showed no clear effect, so no key is described for it. `ps2padtest`
+presses the new keys. Nobody has driven with them by hand yet.
+
 **No usable graphics card.** `patches/no-software-card.patch` from the Enthusia port, where a player's computer crashed at the start: Windows had only Microsoft's Basic Render Driver to offer. The
 runner passes over a card that a program only plays. Its own software renderer draws, and a note over the picture and the setup name the cause. Five starts of 200 frames on Linux: without a driver,
 with a software driver, the same asked for by name, with `PS2_GPU_SOFTWARE_ADAPTER=1`, and with an NVIDIA card. The note was seen on a screen and was gone after 12 seconds;

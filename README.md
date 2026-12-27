@@ -45,6 +45,19 @@ If something fails, the newest file in the folder `logs` says why. Memory card, 
 `%LOCALAPPDATA%\WRC4Recomp`, `~/.local/share/WRC4Recomp` or `~/Library/Application Support/WRC4Recomp`.
 
 - **F1**, or Select and Start together, opens the menu: quick saves, picture, resolution, keys, quit.
+- From 0.1.3 on the keyboard has new keys, made for driving. A `keys.ini` with changed keys stays as it is; otherwise the new keys replace the
+  old ones at the next start. F1, Change keys changes them. They expect the standard layout in the game's own controller menu.
+
+  | Keys | In a race | In the menus |
+  | --- | --- | --- |
+  | Arrow keys or W A S D | Throttle, brake, steering | Move |
+  | Space | Handbrake | |
+  | Q, E | Gear down, gear up | |
+  | C or Backspace | Change view | Back |
+  | B | Look back | |
+  | Enter | Throttle | Choose |
+  | Esc | Pause and go on | |
+
 - `--controls racing-triggers` puts accelerator and brake on the triggers and leaves the buttons free; `--controls wheel` is for wheels.
 - 16:9: choose it in the game, Options, Game Options, Visual, Aspect Ratio. From 0.1.3 on the window follows that choice: a window that you have
   not resized grows wider, and a full screen of that shape is filled.
