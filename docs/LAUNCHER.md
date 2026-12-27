@@ -1,7 +1,7 @@
 # RecompLauncher features
 
 [recomplauncher.json](../recomplauncher.json) lists what the port does for the launcher. The launcher's hub scored 4 features on 26 December 2026 and
-showed 3 of 4 for release 0.1.2; "Straight to Game" was missing, and the profile names it from 0.1.3 on. "Tested" means what
+showed 3 of 4 for release 0.1.2; "Straight to Game" was missing, and the profile names it from 1.0.0 on. "Tested" means what
 `tools/check_profile.py` did with a package on Linux: it runs the profile's own commands with a real disc image, without
 the launcher and without a real screen. The launcher itself has not been tried.
 

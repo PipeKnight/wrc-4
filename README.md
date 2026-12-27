@@ -3,12 +3,12 @@
 An independent port of WRC 4 (Evolution Studios, 2004) for PlayStation 2. It compiles the game on your computer from your own disc
 and runs it in a window. It works with the European disc `SCES-52389` and was tested with version 1.00.
 
-Files are on the [Releases](https://github.com/PipeKnight/wrc-4/releases) page; the newest version is 0.1.2. **Nobody has played the port by hand yet**;
+Files are on the [Releases](https://github.com/PipeKnight/wrc-4/releases) page; the newest version is 1.0.0. **Nobody has played the port by hand yet**;
 the table below says what was tested and how.
 
 No game data is included. You need an image of your own disc (`.iso`). A version 1.01
 and a version 2.00 exist under the same number. Of these, only a modified copy of 1.01 was tried; [status](docs/STATUS.md) says how far.
-Release 0.1.2 accepts only version 1.00. From 0.1.3 on the setup takes every version with this number and names an untested one in its log.
+The setup takes every version with this number and names an untested one in its log.
 
 ## What works, and what nobody has tested
 
@@ -34,8 +34,7 @@ the RecompLauncher profile covers.
 | Linux x64 | `WRC4-Linux-x64.AppImage` or `.tar.gz` | Python 3.10+ and curl; the first start downloads the build tools if the system lacks them |
 | macOS 15 or later, Apple Silicon | `WRC4-macOS-arm64.dmg`, or the `.zip` for RecompLauncher | Python 3.10+, Clang, CMake, Ninja, SDL2, for example `brew install cmake ninja sdl2` and Xcode's command line tools |
 
-The game needs a graphics card with Direct3D 12 or Vulkan (on a Mac: Metal). On Windows, Intel graphics of the 4th Core generation (2013) and older have neither. From 0.1.3 on the game starts there,
-but the processor has to draw the picture, and that is usually too slow to play.
+The game needs a graphics card with Direct3D 12 or Vulkan (on a Mac: Metal). On Windows, Intel graphics of the 4th Core generation (2013) and older have neither. The game starts there, but the processor has to draw the picture, and that is usually too slow to play.
 
 Start it and choose your disc image. The first start builds the game, which took between 16 and 41 minutes on a test machine with slow cores that was busy with other work. It needs about 280 MB, on Windows
 about 1.2 GB more for the tools. A Linux system without Clang, CMake, Ninja and the SDL2 development files, such as SteamOS, downloads 320 MB
@@ -44,8 +43,8 @@ as `:` `,` `[` in it, the tools go to `~/.local/share/game-build-tools` instead,
 If something fails, the newest file in the folder `logs` says why. Memory card, keys, quick saves and logs are kept in the data folder:
 `%LOCALAPPDATA%\WRC4Recomp`, `~/.local/share/WRC4Recomp` or `~/Library/Application Support/WRC4Recomp`.
 
-- **F1**, or Select and Start together, opens the menu: quick saves, picture, resolution, keys, quit.
-- From 0.1.3 on the keyboard has new keys, made for driving. A `keys.ini` with changed keys stays as it is; otherwise the new keys replace the
+- **F1**, or Select and Start together, opens the menu: quick saves, picture, resolution, keys, quit. A note at the start says so.
+- The keyboard has new keys since 1.0.0, made for driving. A `keys.ini` with changed keys stays as it is; otherwise the new keys replace the
   old ones at the next start. F1, Change keys changes them. They expect the standard layout in the game's own controller menu.
 
   | Keys | In a race | In the menus |
@@ -59,11 +58,11 @@ If something fails, the newest file in the folder `logs` says why. Memory card, 
   | Esc | Pause and go on | |
 
 - `--controls racing-triggers` puts accelerator and brake on the triggers and leaves the buttons free; `--controls wheel` is for wheels.
-- 16:9: choose it in the game, Options, Game Options, Visual, Aspect Ratio. From 0.1.3 on the window follows that choice: a window that you have
+- 16:9: choose it in the game, Options, Game Options, Visual, Aspect Ratio. The window follows that choice: a window that you have
   not resized grows wider, and a full screen of that shape is filled.
-- From 0.1.3 on the game knows the layouts of many more controllers, from a list that players keep together. One that is not in it joins when you
+- The game knows the layouts of many more controllers, from a list that players keep together. One that is not in it joins when you
   press a button on it. If its buttons are in the wrong places, F1, Change keys swaps them. If a pad has an X-input mode, that one is always known.
-- A controller that drops out and comes back gets its old port (from 0.1.3 on). F1, Change keys, Gamepad buttons, Controllers changes the ports.
+- A controller that drops out and comes back gets its old port. F1, Change keys, Gamepad buttons, Controllers changes the ports.
 - `--scale 1` or `--scale low-spec` helps slow computers. `--help` lists every option.
 
 ## How it is built

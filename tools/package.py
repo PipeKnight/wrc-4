@@ -18,7 +18,7 @@ from build import ROOT, run
 from desktop import digest
 from game import EDITIONS, NAME, PROJECT, ROUTES, TITLE
 
-NEXT = "0.1.3"  # the only place that names the version
+NEXT = "1.0.0"  # the only place that names the version
 # A release build asks for this version by name (RELEASE_VERSION, set by a manual start of the workflow). Every other build says -dev.
 VERSION = NEXT if os.environ.get("RELEASE_VERSION") else NEXT + "-dev"
 if os.environ.get("RELEASE_VERSION") not in (None, "", NEXT):
@@ -144,6 +144,14 @@ def windows(stage, app, output):
     check = subprocess.run([program, "--inspect-disc", "--disc", made_up], capture_output=True, text=True)
     if not check.returncode or "SLUS_207.21;1, version" not in check.stderr:
         raise RuntimeError(f"The Windows program did not say which disc it found: {check}")
+    data = stage / "made up data"  # with options but without --disc it takes the image of the last time, here the wrong one
+    data.mkdir()
+    for known in (False, True):
+        if known:
+            (data / "disc.txt").write_text(str(made_up) + "\n", encoding="utf-8")
+        check = subprocess.run([program, "--prepare", "--scale", "1", "--data-dir", data], capture_output=True, text=True)
+        if not check.returncode or ("SLUS_207.21" if known else "No disc image known yet") not in check.stderr:
+            raise RuntimeError(f"The Windows program did not look for the disc of the last time: {check}")
     print(f"{program.name}: recognises the game wherever SYSTEM.CNF lies, and names another disc", flush=True)
     return [program, bundle]
 

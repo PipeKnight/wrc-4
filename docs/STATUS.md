@@ -1,6 +1,17 @@
 # WRC 4 — status
 
-## 2026-12-26 · In work for 0.1.3
+## 2026-12-27 · Version 1.0.0
+
+**How to leave the game.** `patches/start-hint.patch` from the Rally Evolved port shows "F1: menu and quit" once per start, for five seconds after about a second of pictures. Seen at 1280x720 and at 640x480: it stands
+above the logo text, also on the white picture that follows, and covers nothing. Without a usable graphics card it comes after the note about the card.
+`PS2_START_HINT=0` leaves it out. `ps2padtest` covers the rules.
+
+**Slow seconds in the log.** `patches/slow-seconds.patch`, made for the Enthusia port, in the form of Kaido Battle 2: one line for each second below 95 % of the speed, at most 600.
+
+**The setup goes on without prepared vector programs.** From the Wangan Midnight port. The game is built by then, so a failure or a timeout there no longer ends the setup; the game
+compiles these programs while it runs. A unit test covers a runner that is missing and one that fails.
+
+**Options without `--disc`** take the disc image that the player chose at the first start, on every system. From the Kaido Battle 2 port. Before, a start with only an option stopped with an error.
 
 **New default keys.** `patches/driving-keys.patch` from the Rally Evolved port. The game's page (pause menu, Options, Controls, Configurations) names throttle and brake on the right stick as well.
 Tried from a saved stage start: right stick up drives, down brakes and reverses, neither moves the pause menu; L2 looks back; Triangle changes the view and goes back a page. Start pauses and goes on,
@@ -36,8 +47,8 @@ retail disc, saving, a finished stage, the graphics card and speed.
 | Disc | Known from | State |
 | --- | --- | --- |
 | `SCES-52389` 1.00, Europe | own image, 2,892,953,600 bytes | tested |
-| `SCES-52389` 1.01, Europe | public disc database, 2,912,321,536 bytes | accepted from 0.1.3 on; only a modified copy was tried, see above |
-| `SCES-52389` 2.00, Europe | public disc database, 1,871,708,160 bytes | accepted from 0.1.3 on, never tried: no copy here |
+| `SCES-52389` 1.01, Europe | public disc database, 2,912,321,536 bytes | accepted from 1.0.0 on; only a modified copy was tried, see above |
+| `SCES-52389` 2.00, Europe | public disc database, 1,871,708,160 bytes | accepted from 1.0.0 on, never tried: no copy here |
 | `SLPM-65975` 1.02 and 2.00, Japan | public disc database | another serial, refused |
 | `SCED-52869`, `SCED-52945`, `SCED-52880`; `TCES-52389` | public lists | demos and a beta, refused |
 
