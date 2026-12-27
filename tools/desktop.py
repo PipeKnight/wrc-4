@@ -3,6 +3,7 @@
 The first start (or --prepare) builds the runner, lets the packed game unpack itself in memory, translates it there, and plays a stage
 unseen so that its vector programs are compiled before the player needs them. Later starts verify the files and go straight to the game."""
 import argparse
+import contextlib
 from contextlib import contextmanager
 import hashlib
 import json
@@ -215,6 +216,18 @@ def warm(slot, command, compiler):
     print(f"{programs} vector programs ready", flush=True)
 
 
+def prepare_programs(slot, command, compiler):
+    """warm(), but the game is built already, so a preparation that fails must not stop the setup: the game compiles what is missing while it runs."""
+    try:
+        warm(slot, command, compiler)
+        return True
+    except (RuntimeError, OSError, subprocess.SubprocessError) as error:
+        shutil.rmtree(slot / "vu", ignore_errors=True)  # may hold a half-written library
+        (slot / "vu").mkdir(exist_ok=True)
+        print(f"{error}\nThe vector programs could not be prepared. The setup goes on, and the game compiles them while you play, so it stutters at first", flush=True)
+        return False
+
+
 def warm_card(slot, command, compiler, api="auto"):
     """Let the graphics driver compile the game's shaders now. Otherwise it does so at the first start, behind a black window. The driver keeps them
     for later starts, if it has a cache; NVIDIA's on Linux keeps them apart by DISPLAY, so the environment stays as it is. Never a reason to fail."""
@@ -309,7 +322,7 @@ def setup(args):
     unpack(slot, command, compiler, args.jobs)
     progress(0.64, "Adding the first vector unit's programs")
     compile_runner(args, slot, base, 0.64, 0.07, 3)
-    warm(slot, command, compiler)
+    prepare_programs(slot, command, compiler)
     if args.api != "software":
         warm_card(slot, command, compiler, args.api)
     files = [slot / RUNNER, slot / "game" / program, *(slot / "build").glob("*.dll"), *(slot / "vu").glob("*" + LIB), *(slot / "ee").glob("*" + LIB),
@@ -354,7 +367,7 @@ def play(args, slot, info, image, compiler):
 
 def main():
     p = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    p.add_argument("--disc", type=Path, required=True, help="your disc image (.iso)")
+    p.add_argument("--disc", type=Path, help="your disc image (.iso); default: the one of the last start without options")
     p.add_argument("--data-dir", type=Path, default=Path(os.environ.get(DATA, ROOT / "local/player")), help="memory card, keys, quick saves, logs")
     p.add_argument("--setup-dir", type=Path, help="the compiled game; default: cache/setup in the data folder")
     mode = p.add_mutually_exclusive_group()
@@ -378,6 +391,12 @@ def main():
         p.error("--size takes a window size such as 1280x960")
     if args.jobs < 1 or (args.frames is not None and args.frames < 1):
         p.error("--jobs and --frames take positive numbers")
+    if not args.disc and not args.inspect_disc:  # AppRun and the Windows program write down the image that the player chose
+        with contextlib.suppress(OSError, ValueError):
+            remembered = Path((args.data_dir / "disc.txt").read_text(encoding="utf-8").strip())
+            args.disc = remembered if remembered.is_file() else None
+    if not args.disc:
+        p.error("no disc image known yet: add --disc IMAGE, or start once without options and choose it")
     args.disc = args.disc.resolve(strict=True)
     if args.inspect_disc:
         print(discs.identify(discs.Disc(args.disc))[0])

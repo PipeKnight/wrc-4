@@ -175,7 +175,11 @@ class Launcher {
                 args.AddRange(new[] {"--disc", image});
             }
             string disc = Option(args, "--disc");
-            if (disc == null) throw new ArgumentException("Expected --disc IMAGE");
+            if (disc == null && !args.Contains("--inspect-disc") && File.Exists(remembered)) {  // only options given: the disc image of the last time
+                string last = File.ReadAllText(remembered).Trim();
+                if (File.Exists(last)) args.AddRange(new[] {"--disc", disc = last});
+            }
+            if (disc == null) throw new ArgumentException("No disc image known yet: add --disc IMAGE, or start once without options and choose it");
             string wrong = WrongDisc(disc);
             if (wrong != null) {
                 if (args.Contains("--prepare")) Console.WriteLine("wrong-input game " + wrong);  // RecompLauncher asks again
