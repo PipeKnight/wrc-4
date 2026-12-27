@@ -36,6 +36,13 @@ the output and the exit code arrive as before. Not tested: a real Windows PC and
 **Controllers without a known layout.** A pad that SDL does not know by its model was ignored. It now gets the usual layout for its shape and joins at
 its first button press; a message on the picture says so (`patches/pad-layout.patch`, from the owner's Initial D port). WRC 3 has the same code; its build and the controller tests (`ps2padtest` in three layouts, with SDL's virtual pads) passed. No real pad was tested.
 
+**Controllers that drop out, and the players' list of layouts.** `patches/pad-ports.patch` and `patches/pad-list.patch`, from the Initial D: Special Stage port.
+A controller that comes back gets its old port, and the game sees an empty port for 30 frames when controller 1 is gone. Checked in a gravel stage in
+software with a virtual controller: the race stops with the game's own message "There are no controllers inserted", then "A controller has been attached.
+Press any button". After the controller is back and a button is pressed, the pause menu is there, and the race goes on at the time where it stopped. The list
+is SDL_GameControllerDB, unchanged. A whole setup from the disc and a start of 600 frames passed with both patches. The
+package check passed too: `ps2padtest` in three layouts and with every 8BitDo entry of the list. No real pad was tried.
+
 **The window follows the game's own 16:9 choice** (`patches/game-format.patch`). With 16:9 chosen in the game, the game squeezed its picture for a wide
 television and the window went on showing it at 4:3. The patch reads the value that the option sets; it finds it by the code that writes it, so no
 address is needed. Tested on the finished setup in a window on a 1600x900 screen without a window manager, graphics card, switched to 16:9 and back in the menu:

@@ -45,8 +45,9 @@ If something fails, the newest file in the folder `logs` says why. Memory card, 
 - `--controls racing-triggers` puts accelerator and brake on the triggers and leaves the buttons free; `--controls wheel` is for wheels.
 - 16:9: choose it in the game, Options, Game Options, Visual, Aspect Ratio. From 0.1.3 on the window follows that choice: a window that you have
   not resized grows wider, and a full screen of that shape is filled.
-- A controller that is not known by its model joins when you press a button on it (from 0.1.3 on). If its buttons are in the wrong places, F1, Change keys
-  swaps them. If a pad has an X-input mode, that one is always known.
+- From 0.1.3 on the game knows the layouts of many more controllers, from a list that players keep together. One that is not in it joins when you
+  press a button on it. If its buttons are in the wrong places, F1, Change keys swaps them. If a pad has an X-input mode, that one is always known.
+- A controller that drops out and comes back gets its old port (from 0.1.3 on). F1, Change keys, Gamepad buttons, Controllers changes the ports.
 - `--scale 1` or `--scale low-spec` helps slow computers. `--help` lists every option.
 
 ## How it is built
@@ -77,6 +78,8 @@ Images, the boot program, generated code, saves and captures stay under `local/`
 - [ps2-native-recomp](https://github.com/exoteric33/ps2-native-recomp) by exoteric33, Samir Nuri and others (MIT up to 17 December 2026): the
   translator and the runtime, at a pinned revision. The `upstream-*.patch` files bring later MIT commits by ripsnort, exoteric33, Stilgear and
   AsuraSerph to it; each names its commits. The other patches are shared with my other PS2 ports.
+- [SDL_GameControllerDB](https://github.com/mdqinc/SDL_GameControllerDB) at commit `70f82c2cf9390c3f0add552eb36b60d360c4f91d`, unchanged: the button
+  layouts of controllers that SDL itself does not know, under the [zlib licence](third_party/gamecontrollerdb/LICENSE).
 
 The build tools for Linux systems without any come from [conda-forge](https://conda-forge.org) and are installed with
 [micromamba](https://github.com/mamba-org/mamba). They are downloaded to the player's computer and are not part of this project's files; each

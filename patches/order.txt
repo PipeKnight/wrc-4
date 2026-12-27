@@ -136,3 +136,5 @@ vu-program-order.patch
 any-folder.patch
 pad-layout.patch
 game-format.patch
+pad-ports.patch
+pad-list.patch
