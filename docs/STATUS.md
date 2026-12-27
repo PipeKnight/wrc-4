@@ -2,6 +2,9 @@
 
 ## 2026-12-26 · In work for 0.1.3
 
+**Wide race camera.** `patches/wide-game-format.patch` from the Rally Evolved port: the camera also works when 16:9 is chosen in the game. This port does not offer that camera yet, so players
+notice nothing. `ps2formattest` passed; the camera itself was only compared in Rally Evolved.
+
 **Folders with unusual names on Linux.** The setup failed when the data folder's path had characters such as `:`, `,` or `[` in it.
 `patches/any-folder.patch` quotes the paths in the runtime's build files, and downloaded build tools go to `~/.local/share/game-build-tools` in
 that case. Both come from the owner's Initial D port. WRC 3 has the same files: its whole setup and a start of 600 frames passed on Linux in a folder named `WRC: Rally (SD) & [2], it's 1`. For WRC 4 only the unit tests and the package check ran.

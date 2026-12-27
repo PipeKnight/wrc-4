@@ -138,3 +138,4 @@ pad-layout.patch
 game-format.patch
 pad-ports.patch
 pad-list.patch
+wide-game-format.patch
