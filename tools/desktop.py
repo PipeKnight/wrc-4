@@ -221,12 +221,19 @@ def warm_card(slot, command, compiler, api="auto"):
     progress(0.99, "Preparing the graphics card")
     env = environment(slot, compiler, api)
     env.update(SDL_VIDEODRIVER="dummy", SDL_AUDIODRIVER="dummy", PS2_NO_SDL_PICTURE="1")  # no window, but the card draws
+    if sys.platform == "darwin":
+        env["PS2_SDL_RENDERER"] = "1"  # SDL has no Metal window without a screen; the card's programs are made all the same
     log = slot / "warm-card.log"
     try:
         with tempfile.TemporaryDirectory(dir=slot, ignore_cleanup_errors=True) as temp, log.open("wb") as stream:
             together.run([*command, "--game-dir", temp, "--quick-dir", temp, "--no-record", "--misses", Path(temp) / "misses.txt", "--window",
                             "--frames", "2"], env=env, stdout=stream, stderr=subprocess.STDOUT, timeout=180)
-        ready = " on " in "".join(re.findall(r"^\[gpu\] .*", log.read_text(errors="replace"), re.M))
+        text = log.read_text(errors="replace")
+        if "using the software renderer" in text:
+            api = "Metal" if sys.platform == "darwin" else "Direct3D 12 or Vulkan" if os.name == "nt" else "Vulkan"
+            print(f"No graphics card with {api} could be used. The processor will draw the picture, which is usually too slow to play", flush=True)
+            return
+        ready = "stopped after 2 frames" in text and re.search(r"^\[gpu\] .* on (Vulkan|Direct3D 12|Metal)$", text, re.M) and "FAILED" not in text
     except (OSError, subprocess.SubprocessError):
         ready = False
     print("Graphics card ready" if ready else f"The graphics card was not prepared, so the first start can take longer; see {log}", flush=True)

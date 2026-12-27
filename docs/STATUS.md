@@ -2,6 +2,12 @@
 
 ## 2026-12-26 · In work for 0.1.3
 
+**No usable graphics card.** `patches/no-software-card.patch` from the Enthusia port, where a player's computer crashed at the start: Windows had only Microsoft's Basic Render Driver to offer. The
+runner passes over a card that a program only plays. Its own software renderer draws, and a note over the picture and the setup name the cause. Five starts of 200 frames on Linux: without a driver,
+with a software driver, the same asked for by name, with `PS2_GPU_SOFTWARE_ADAPTER=1`, and with an NVIDIA card. The note was seen on a screen and was gone after 12 seconds;
+that is Wangan Midnight's correction, the first form of the patch never took it away. `tools/check_package.py` now also starts the runner as a player does, without choosing
+an API. The setup step for the card does without a window on a Mac, where it could not work before. Not tried on Windows or a Mac with this game.
+
 **Wide race camera.** `patches/wide-game-format.patch` from the Rally Evolved port: the camera also works when 16:9 is chosen in the game. This port does not offer that camera yet, so players
 notice nothing. `ps2formattest` passed; the camera itself was only compared in Rally Evolved.
 
