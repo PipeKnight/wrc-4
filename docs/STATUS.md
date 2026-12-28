@@ -1,5 +1,19 @@
 # WRC 4 — status
 
+## 2026-12-28 · 1.0.1 published, and the check of its files
+
+1.0.1 is out since 28 December, built from `6d884b9`. Before that, the finished files went through a full check on Linux with the real disc. No fault was found.
+
+- **Files.** The Linux packages hold the same files as a build made separately from the same commit, and the EXE holds the same sources. The EXE (under Wine) and the Linux package take the real disc and refuse the one of WRC 3. In the Mac files the
+  contents, version, icon and launcher profile were checked; the ZIP and the DMG hold the same app.
+- **Setup and starts.** The whole setup from an empty folder passed (2,017 s on a busy machine, 200 vector programs prepared), then two starts, every launcher setting and a stretch of a stage on an NVIDIA card.
+- **First start.** With an empty driver cache the shaders of the chosen resolution took 6.9 and 6.1 s, with "Preparing the graphics card" on the screen; under 0.2 s at the next start.
+- **Sound.** 3,600 frames with the same presses, through the language screen and the title into the menu: what the sound chip puts out is the same as in 1.0.0, byte for byte. The sound device got it without a gap in both versions. Nobody listened to it.
+- **Update over 1.0.0.** Memory card, changed keys and quick save stay the same byte for byte, the old build is removed, and nothing is translated again at the start. A quick save made while driving with 1.0.0 loads in both versions with the same
+  pictures. The profile and the saved replay load from the card: all 66 compared pictures are the same as with 1.0.0.
+
+Not covered: a real Windows PC, a start on a Mac, AMD and Intel graphics, and the test by hand.
+
 ## 2026-12-28 · Version 1.0.1
 
 **The first picture comes sooner.** A player of my Rally Evolved port waited minutes behind a black window on Windows, and this port had the same fault: it built the shaders of 1x, 2x, 3x
