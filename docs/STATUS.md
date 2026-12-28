@@ -1,5 +1,18 @@
 # WRC 4 — status
 
+## 2026-12-28 · Version 1.0.1
+
+**The first picture comes sooner.** A player of my Rally Evolved port waited minutes behind a black window on Windows, and this port had the same fault: it built the shaders of 1x, 2x, 3x
+and 4x before its first picture. Under Direct3D 12, the default on Windows, a part of that comes back at every start and cannot be prepared by the setup. `patches/programs-later.patch` from
+the port of The Fast and the Furious builds only the chosen resolution first, says "Preparing the graphics card" in the window and builds the others in the background. For Intel graphics
+it also prepares the shorter programs for 32-bit pictures at 1x. `patches/old-compiler-last.patch` from the Rally Evolved port takes Vulkan before the old shader compiler of Windows, which can need minutes.
+Time to the first picture on Linux with an NVIDIA card on a busy test machine, median of five starts in turns with 1.0.0: 48 s before and 14 s now with an empty driver cache, 2.3 s and 2.0 s with a
+filled one. A paused stage at 1x and at 3x looks the same in both versions to the last pixel, whether 3x was ready, chosen before it was ready, or left again for 1x. A whole setup with the real disc, unit tests and `ps2padtest` passed.
+Measured with the Rally Evolved port, which has the same graphics part, on two slow cores under Wine with an NVIDIA card: shaders before the game runs, Direct3D 12 with DXC, 35 s before and 7 s now at
+the first start, 23 s and 5 s at the second. Not tested: a real Windows PC, a Mac.
+
+**The session log reaches RecompLauncher** also through the output of the program, so that every report holds it. A unit test covers it.
+
 ## 2026-12-27 · Version 1.0.0
 
 **How to leave the game.** `patches/start-hint.patch` from the Rally Evolved port shows "F1: menu and quit" once per start, for five seconds after about a second of pictures. Seen at 1280x720 and at 640x480: it stands

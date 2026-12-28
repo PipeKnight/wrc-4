@@ -3,7 +3,7 @@
 An independent port of WRC 4 (Evolution Studios, 2004) for PlayStation 2. It compiles the game on your computer from your own disc
 and runs it in a window. It works with the European disc `SCES-52389` and was tested with version 1.00.
 
-Files are on the [Releases](https://github.com/PipeKnight/wrc-4/releases) page; the newest version is 1.0.0. **Nobody has played the port by hand yet**;
+Files are on the [Releases](https://github.com/PipeKnight/wrc-4/releases) page; the newest version is 1.0.1. **Nobody has played the port by hand yet**;
 the table below says what was tested and how.
 
 No game data is included. You need an image of your own disc (`.iso`). A version 1.01
