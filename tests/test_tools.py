@@ -143,6 +143,28 @@ class Player(unittest.TestCase):
                 self.assertEqual(archive.namelist(), ["VERSION", "runtime.zip"])
                 self.assertEqual(archive.read("runtime.zip"), inner.getvalue())
 
+    def test_programs_that_cannot_be_prepared_do_not_stop_the_setup(self):
+        with tempfile.TemporaryDirectory() as temp:
+            for command in ([str(Path(temp) / "missing")], [sys.executable, "-c", "raise SystemExit(3)"]):
+                (Path(temp) / "vu").mkdir(exist_ok=True)
+                (Path(temp) / "vu/half.so").write_text("half")
+                with contextlib.redirect_stdout(io.StringIO()) as out:
+                    self.assertFalse(desktop.prepare_programs(Path(temp), command, "clang++"))
+                self.assertIn("The setup goes on", out.getvalue())
+                self.assertEqual(list((Path(temp) / "vu").iterdir()), [])
+
+    def test_options_alone_take_the_disc_of_the_last_time(self):
+        with tempfile.TemporaryDirectory(prefix="data [test] ") as temp:
+            data, image = Path(temp), Path(temp) / "other game.iso"
+            image.write_bytes(b"".join(sectors(b"SLES_000.01")))
+            start = lambda *more: subprocess.run([sys.executable, "-B", ROOT / "tools/desktop.py", "--data-dir", data, "--scale", "1", *more], capture_output=True, text=True)
+            self.assertIn("no disc image known yet", start("--prepare").stderr)
+            (data / "disc.txt").write_text(f"{image}\n")
+            self.assertIn("found SLES-00001", start("--prepare").stderr)
+            self.assertIn("no disc image known yet", start("--inspect-disc").stderr)
+            image.unlink()
+            self.assertIn("no disc image known yet", start("--prepare").stderr)
+
     def test_a_card_that_cannot_be_prepared_does_not_stop_the_setup(self):
         with tempfile.TemporaryDirectory() as temp:
             for command in ([str(Path(temp) / "missing")], [sys.executable, "-c", "raise SystemExit(3)"], [sys.executable, "-c", "print('no card')"]):

@@ -70,6 +70,25 @@ def main():
         if not built or not loaded or int(loaded[1]) != built or "new vector programs compiled" in logs["window again"]:
             raise SystemExit(f"Vector programs were not reused:\n{logs['window again'][-4000:]}")
         print(f"Package: runner built and run at 50 Hz and in a window; {built} vector programs compiled once and reused")
+        # The start of a player, who chooses nothing. The machines that build the packages have no graphics card, those with Windows only Microsoft's
+        # Basic Render Driver: there the software renderer has to draw. The second round takes that driver all the same, to see what it does; its result is only shown.
+        card = desktop.environment(work, compiler, "auto")
+        card.update(PS2_PEEK="101000,4", SDL_VIDEODRIVER="dummy", SDL_AUDIODRIVER="dummy", PS2_NO_SDL_PICTURE="1")
+        if sys.platform == "darwin":
+            card["PS2_SDL_RENDERER"] = "1"  # SDL has no Metal window without a screen
+        for name, extra in (("own choice", {}), *((("software adapter", {"PS2_GPU_SOFTWARE_ADAPTER": "1"}),) if os.name == "nt" else ())):
+            log = work / f"{name}.log"
+            try:
+                with log.open("wb") as stream:
+                    code = subprocess.run([work / desktop.RUNNER, program, "--pal", "--frames", "2", "--no-record", "--game-dir", work, "--quick-dir", work, "--window"],
+                                          env=dict(card, **extra), cwd=work, stdout=stream, stderr=subprocess.STDOUT, timeout=600).returncode
+            except subprocess.TimeoutExpired:
+                code = "none, stopped after 600 s"
+            text = log.read_text(errors="replace")
+            seen = [line for line in text.splitlines() if line.startswith(("[gpu]", "[gs]", "[crash]"))]
+            print(f"Package: {name}: exit {code}", *(seen if extra else [line for line in seen if "adapter" in line or " on " in line or "software renderer" in line]), sep="\n  ")
+            if not extra and (code or "[peek] 00101000: 00005AA5" not in text):
+                raise SystemExit(f"{name}: exit {code}\n{text[-4000:]}")
         tests = ("ps2uploadtest", "ps2startsdltest", "ps2frameclocktest", "ps2vusumtest", "ps2formattest")
         subprocess.run(["cmake", "--build", work / "build", "-j", str(args.jobs), "--target", "ps2padtest", *tests], check=True)
         for test in tests:
@@ -77,7 +96,10 @@ def main():
         for layout in ("classic", "racing-triggers", "wheel"):
             subprocess.run([work / ("build/ps2padtest" + desktop.EXE)], cwd=work, check=True, timeout=120, stdout=subprocess.DEVNULL,
                            env=dict(env, PS2_PAD_PROFILE=layout))
-        print("Package: controller tests passed for the classic, racing trigger and wheel layouts")
+        listed = args.support.resolve() / "third_party/gamecontrollerdb/gamecontrollerdb.txt"  # every 8BitDo entry of the list
+        subprocess.run([work / ("build/ps2padtest" + desktop.EXE)], cwd=work, check=True, timeout=240, stdout=subprocess.DEVNULL,
+                       env=dict(env, PS2_PAD_LIST=str(listed), PS2_PAD_LIST_PLATFORM="Windows"))
+        print("Package: controller tests passed for the classic, racing trigger and wheel layouts, and for the list of controllers")
 
 
 if __name__ == "__main__":

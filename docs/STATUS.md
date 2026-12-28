@@ -1,6 +1,31 @@
 # WRC 4 — status
 
-## 2026-12-26 · In work for 0.1.3
+## 2026-12-27 · Version 1.0.0
+
+**How to leave the game.** `patches/start-hint.patch` from the Rally Evolved port shows "F1: menu and quit" once per start, for five seconds after about a second of pictures. Seen at 1280x720 and at 640x480: it stands
+above the logo text, also on the white picture that follows, and covers nothing. Without a usable graphics card it comes after the note about the card.
+`PS2_START_HINT=0` leaves it out. `ps2padtest` covers the rules.
+
+**Slow seconds in the log.** `patches/slow-seconds.patch`, made for the Enthusia port, in the form of Kaido Battle 2: one line for each second below 95 % of the speed, at most 600.
+
+**The setup goes on without prepared vector programs.** From the Wangan Midnight port. The game is built by then, so a failure or a timeout there no longer ends the setup; the game
+compiles these programs while it runs. A unit test covers a runner that is missing and one that fails.
+
+**Options without `--disc`** take the disc image that the player chose at the first start, on every system. From the Kaido Battle 2 port. Before, a start with only an option stopped with an error.
+
+**New default keys.** `patches/driving-keys.patch` from the Rally Evolved port. The game's page (pause menu, Options, Controls, Configurations) names throttle and brake on the right stick as well.
+Tried from a saved stage start: right stick up drives, down brakes and reverses, neither moves the pause menu; L2 looks back; Triangle changes the view and goes back a page. Start pauses and goes on,
+but Start and Triangle together did not pause in three tries, so Esc is Start alone, unlike in Rally Evolved and WRC 3. Select showed no clear effect, so no key is described for it. `ps2padtest`
+presses the new keys. Nobody has driven with them by hand yet.
+
+**No usable graphics card.** `patches/no-software-card.patch` from the Enthusia port, where a player's computer crashed at the start: Windows had only Microsoft's Basic Render Driver to offer. The
+runner passes over a card that a program only plays. Its own software renderer draws, and a note over the picture and the setup name the cause. Five starts of 200 frames on Linux: without a driver,
+with a software driver, the same asked for by name, with `PS2_GPU_SOFTWARE_ADAPTER=1`, and with an NVIDIA card. The note was seen on a screen and was gone after 12 seconds;
+that is Wangan Midnight's correction, the first form of the patch never took it away. `tools/check_package.py` now also starts the runner as a player does, without choosing
+an API. The setup step for the card does without a window on a Mac, where it could not work before. Not tried on Windows or a Mac with this game.
+
+**Wide race camera.** `patches/wide-game-format.patch` from the Rally Evolved port: the camera also works when 16:9 is chosen in the game. This port does not offer that camera yet, so players
+notice nothing. `ps2formattest` passed; the camera itself was only compared in Rally Evolved.
 
 **Folders with unusual names on Linux.** The setup failed when the data folder's path had characters such as `:`, `,` or `[` in it.
 `patches/any-folder.patch` quotes the paths in the runtime's build files, and downloaded build tools go to `~/.local/share/game-build-tools` in
@@ -22,8 +47,8 @@ retail disc, saving, a finished stage, the graphics card and speed.
 | Disc | Known from | State |
 | --- | --- | --- |
 | `SCES-52389` 1.00, Europe | own image, 2,892,953,600 bytes | tested |
-| `SCES-52389` 1.01, Europe | public disc database, 2,912,321,536 bytes | accepted from 0.1.3 on; only a modified copy was tried, see above |
-| `SCES-52389` 2.00, Europe | public disc database, 1,871,708,160 bytes | accepted from 0.1.3 on, never tried: no copy here |
+| `SCES-52389` 1.01, Europe | public disc database, 2,912,321,536 bytes | accepted from 1.0.0 on; only a modified copy was tried, see above |
+| `SCES-52389` 2.00, Europe | public disc database, 1,871,708,160 bytes | accepted from 1.0.0 on, never tried: no copy here |
 | `SLPM-65975` 1.02 and 2.00, Japan | public disc database | another serial, refused |
 | `SCED-52869`, `SCED-52945`, `SCED-52880`; `TCES-52389` | public lists | demos and a beta, refused |
 
@@ -35,6 +60,14 @@ the output and the exit code arrive as before. Not tested: a real Windows PC and
 
 **Controllers without a known layout.** A pad that SDL does not know by its model was ignored. It now gets the usual layout for its shape and joins at
 its first button press; a message on the picture says so (`patches/pad-layout.patch`, from the owner's Initial D port). WRC 3 has the same code; its build and the controller tests (`ps2padtest` in three layouts, with SDL's virtual pads) passed. No real pad was tested.
+
+**Controllers that drop out, and the players' list of layouts.** `patches/pad-ports.patch` and `patches/pad-list.patch`, from the Initial D: Special Stage port.
+A controller that comes back gets its old port, and the game sees an empty port for 30 frames when controller 1 is gone. Checked in a gravel stage in
+software with a virtual controller: the race stops with the game's own message "There are no controllers inserted", then "A controller has been attached.
+Press any button". After the controller is back and a button is pressed, the pause menu is there, and the race goes on at the time where it stopped. The list
+is SDL_GameControllerDB, unchanged. A whole setup from the disc and a start of 600 frames passed with both patches. The
+package check passed too: `ps2padtest` in three layouts and with every 8BitDo entry of the list. Two controllers of one model that only the
+list knows, connected at once, both join (correction from the Bomberman Kart port). No real pad was tried.
 
 **The window follows the game's own 16:9 choice** (`patches/game-format.patch`). With 16:9 chosen in the game, the game squeezed its picture for a wide
 television and the window went on showing it at 4:3. The patch reads the value that the option sets; it finds it by the code that writes it, so no

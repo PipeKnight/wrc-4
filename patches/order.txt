@@ -136,3 +136,10 @@ vu-program-order.patch
 any-folder.patch
 pad-layout.patch
 game-format.patch
+pad-ports.patch
+pad-list.patch
+wide-game-format.patch
+no-software-card.patch
+driving-keys.patch
+start-hint.patch
+slow-seconds.patch
