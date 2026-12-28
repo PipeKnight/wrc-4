@@ -247,6 +247,27 @@ class Player(unittest.TestCase):
         self.assertEqual(version(package.NEXT).stdout.strip(), package.NEXT)
         self.assertNotEqual(version("9.9.9").returncode, 0)
 
+    def test_launcher_gets_the_session_log(self):
+        """RecompLauncher sends what a program prints with a player's report: the session log has to be in it, the end of a long one too."""
+        def printed(chunks, environ, limit=1000):
+            out = io.StringIO()
+            with tempfile.TemporaryDirectory() as temp, mock.patch.dict(os.environ, environ), contextlib.redirect_stdout(out):
+                log = Path(temp) / "session.log"
+                with log.open("wb", buffering=0) as stream, desktop.shown(log, every=.02, limit=limit):
+                    for chunk in chunks:
+                        stream.write(chunk)
+                        time.sleep(.06)
+            return out.getvalue()
+        launcher = {"RECOMPLAUNCHER": "1"}
+        self.assertEqual(printed([b"card\n", b"caf\xc3\xa9 \xff\n", b"end\n"], launcher), "card\ncaf? ?\nend\n")
+        self.assertEqual(printed([b"card\n", b"end\n"], {"RECOMPLAUNCHER": ""}), "")
+        long = printed([b"card\n" + b"a" * 995, b"b" * 5000, b"end\n"], launcher)
+        self.assertTrue(long.startswith("card\na") and long.endswith("bbb\nend\n".replace("\nend", "end")) and "[...]" in long, long[-40:])
+        self.assertLess(len(long), 1300)
+        self.assertTrue(printed([b"c" * 1100], launcher).endswith("c" * 1100))  # only a little over: nothing left out
+        with mock.patch("builtins.print", side_effect=BrokenPipeError):
+            printed([b"card\n"], launcher)  # the launcher is gone, the game goes on
+
 
 if __name__ == "__main__":
     unittest.main()
