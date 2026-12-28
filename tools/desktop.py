@@ -15,6 +15,7 @@ import shutil
 import subprocess
 import sys
 import tempfile
+import threading
 import time
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))  # an isolated Python does not add it
@@ -336,6 +337,44 @@ def setup(args):
     return slot, info, image, compiler
 
 
+@contextmanager
+def shown(log, every=2.0, limit=256 * 1024):
+    """Under RecompLauncher the session log also goes to the output that the launcher keeps, so that a player's report always holds it.
+    At most `limit` bytes as they come, then the last quarter of that at the end. On its own the program prints only the file's name."""
+    if not os.environ.get("RECOMPLAUNCHER"):
+        yield
+        return
+    done, sent = threading.Event(), 0
+
+    def copy():
+        nonlocal sent
+        with log.open("rb") as file:
+            while True:
+                last = done.wait(every)
+                file.seek(sent)
+                text = file.read(limit - sent)
+                sent += len(text)
+                if last and file.seek(0, os.SEEK_END) > sent:
+                    start = max(sent, file.tell() - limit // 4)
+                    file.seek(start)
+                    text += (b"\n[...]\n" if start > sent else b"") + file.read()
+                if text:
+                    print(text.decode("utf-8", "replace").encode("ascii", "replace").decode(), end="", flush=True)  # any code page takes that
+                if last:
+                    return
+
+    def quietly():  # the launcher may close its end; the game goes on
+        with contextlib.suppress(OSError, ValueError):
+            copy()
+    thread = threading.Thread(target=quietly, daemon=True)
+    thread.start()
+    try:
+        yield
+    finally:
+        done.set()
+        thread.join(10)
+
+
 def play(args, slot, info, image, compiler):
     data = args.data_dir
     (data / "logs").mkdir(parents=True, exist_ok=True)
@@ -359,7 +398,7 @@ def play(args, slot, info, image, compiler):
         command += ["--frames", str(args.frames), "--no-record"]
     log = data / "logs" / (time.strftime("%Y%m%d-%H%M%S") + f"-{os.getpid()}.log")
     print(f"Session log: {log}", flush=True)
-    with log.open("wb") as stream:
+    with log.open("wb") as stream, shown(log):
         code = subprocess.run(command, env=env, cwd=data, stdout=stream, stderr=subprocess.STDOUT).returncode
     if code:
         raise RuntimeError(f"The game ended with an error ({code}); see {log}")
