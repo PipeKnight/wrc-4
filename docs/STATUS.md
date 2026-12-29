@@ -12,7 +12,8 @@ WRC II Extreme port (e15b7bb) finds the same modules here.
 **Progress.** The setup counts the steps of the translator and the runner, the pictures of the unseen race and the seconds of the graphics card, and speaks up after five seconds at the latest when something has moved (after my Enthusia and Bomberman Kart ports).
 
 **Everything ends together.** `tools/together.py` is the one of my first WRC port (e7a758f): it ends the whole tree of programs, also compilers that Ninja put into groups of their own. On Windows the EXE ties what it starts to itself (after my Battle Gear 3 port,
-cef1aaa); `tests/windows_launcher.py` checks that and the input that it hands on.
+cef1aaa); `tests/windows_launcher.py` checks that and the input that it hands on. When the setup or the game ends by itself, the EXE lets go of the rest first (after my R: Racing Evolution port, be22391): an editor that the player opened with `keys.ini` from the F1 menu
+belongs to the same group and would be closed with unsaved text. The setup's own group could do the same when the game was played right after the setup; up to 1.0.2 it still can, and `let_go()` (Battle Gear 3 port, 2947634) prevents it.
 
 On Windows, if Direct3D 12 falls back to the older FXC shader compiler, startup now skips shaders for unused resolutions. The first manual switch to a different scale can take longer. Auto keeps its fast return to 1×. DXC, Vulkan and Metal keep their existing behavior.
 

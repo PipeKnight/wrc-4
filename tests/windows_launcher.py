@@ -27,9 +27,10 @@ class Report {
     static void Main(string[] args) {
         string hold = Environment.GetEnvironmentVariable("HOLD_REPORT");
         if (hold != null) {
-            bool second = args.Length == 1 && args[0] == "second";
-            if (!second) System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo(System.Reflection.Assembly.GetExecutingAssembly().Location, "second") {UseShellExecute = false});
+            bool second = args.Length == 1 && args[0] == "second", editor = Environment.GetEnvironmentVariable("HOLD_EDITOR") != null;
+            if (!second) System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo(System.Reflection.Assembly.GetExecutingAssembly().Location, "second") {UseShellExecute = editor});
             File.WriteAllText(hold + (second ? ".2" : ".1"), System.Diagnostics.Process.GetCurrentProcess().Id + "\\n");
+            for (int i = 0; editor && !second && i < 200; i++) { if (File.Exists(hold + ".2")) return; System.Threading.Thread.Sleep(50); }  // the game ends, its editor stays
             System.Threading.Thread.Sleep(60000);
             return;
         }
@@ -40,28 +41,31 @@ class Report {
 }"""
 
 
-def closed(launcher, temp, mode, variable, count):
-    """End only the program itself while COUNT others work for it. Returns how many of them are still there five seconds later."""
+def closed(launcher, temp, mode, variable, count, editor=False):
+    """End only the program itself while COUNT others work for it. Returns how many of them are still there five seconds later.
+    With editor the game opens another program and ends, and so does the program itself, by itself."""
     kernel = ctypes.WinDLL("kernel32")
     kernel.OpenProcess.restype, kernel.WaitForSingleObject.argtypes, kernel.TerminateProcess.argtypes = ctypes.c_void_p, [ctypes.c_void_p, ctypes.c_uint], [ctypes.c_void_p, ctypes.c_uint]
-    report = temp / f"hold-{mode[2:]}-{variable}"
+    report = temp / f"hold-{mode[2:]}-{variable}-{editor}"
     program = subprocess.Popen([str(launcher), "--disc", str(temp / "disc.iso"), "--data-dir", str(temp / "data"), mode], stdin=subprocess.DEVNULL,
-                               stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, creationflags=subprocess.CREATE_NO_WINDOW, env={**os.environ, variable: str(report)})
+                               stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, creationflags=subprocess.CREATE_NO_WINDOW, env={**os.environ, variable: str(report), **({"HOLD_EDITOR": "1"} if editor else {})})
     others, end = {}, time.monotonic() + 60
     while len(others) < count:
         for n in range(1, count + 1):
             file = Path(f"{report}.{n}")
             if n not in others and file.is_file() and file.read_text().endswith("\n"):
                 others[n] = kernel.OpenProcess(0x100001, False, int(file.read_text()))  # to wait for it and to end it
-        if time.monotonic() > end or program.poll() is not None:
+        if time.monotonic() > end or program.poll() is not None and not editor:
             program.kill()
             raise SystemExit(f"{mode}, {variable}: only {len(others)} of {count} programs were started")
         time.sleep(0.1)
+    if editor and program.wait(60):
+        raise SystemExit(f"The game with an editor ended with {program.returncode}")
     program.kill()
     program.wait()
     left, end = 0, time.monotonic() + 5
     for other in others.values():
-        if kernel.WaitForSingleObject(other, max(0, int(1000 * (end - time.monotonic())))):
+        if other and kernel.WaitForSingleObject(other, max(0, int(1000 * (end - time.monotonic())))):
             left += 1
             kernel.TerminateProcess(other, 1)
     return left
@@ -100,11 +104,15 @@ def main():
         for name, mode, variable, count in (("the tools are installed", "--prepare", "HOLD_INSTALLER", 1), ("the setup works", "--prepare", "HOLD_REPORT", 2),
                                             ("the game runs", "--direct", "HOLD_REPORT", 2)):
             rest[name] = f"{closed(launcher, temp, mode, variable, count)} of {count} programs left"
+        editors = closed(launcher, temp, "--direct", "HOLD_REPORT", 2, editor=True)
         print((temp / "said.txt").read_text(errors="replace"))
     for name, result in results.items():
         print(f"{name}: {result}")
     for name, result in rest.items():
         print(f"only the program itself ended while {name}: {result}")
+    print(f"the game ended by itself: {editors} of 1 editor still open")
+    if editors != 1:
+        sys.exit("The editor of the player was closed together with the game")
     if not all(result.startswith("0 ") for result in rest.values()):
         sys.exit("Something went on after the Windows program was ended")
     if not all(result.startswith("usable") for result in results.values()):

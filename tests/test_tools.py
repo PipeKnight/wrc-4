@@ -292,6 +292,15 @@ class Player(unittest.TestCase):
         setup = f"import sys;sys.path.insert(0,{str(ROOT / 'tools')!r});import together\nwith together.started([sys.executable,'-c','raise SystemExit(5)']) as p: p.wait()\nsys.exit(p.returncode+2)"
         self.assertEqual(subprocess.run([sys.executable, "-c", setup]).returncode, 7)
 
+    @unittest.skipUnless(os.name == "nt", "Linux and macOS end only the parts of the setup")
+    def test_an_editor_opened_after_a_setup_stays_open(self):
+        for free in (False, True):
+            code = (f"import subprocess,sys;sys.path.insert(0,{str(ROOT / 'tools')!r});import together\ntogether.run([sys.executable,'-c','pass'])\n"
+                    + "together.let_go()\n" * free + "print(subprocess.Popen([sys.executable,'-c','import time;time.sleep(4);print(1)']).pid,flush=True)")
+            with self.subTest(free=free):  # the editor writes a line when nobody ends it
+                said = subprocess.run([sys.executable, "-c", code], stdin=subprocess.DEVNULL, capture_output=True, text=True).stdout.split()
+                self.assertEqual(said[1:], ["1"] if free else [])
+
     def test_a_part_that_ends_by_the_broken_pipe_leaves_nothing_either(self):
         part = ("import subprocess,sys,time;subprocess.Popen([sys.executable,'-c','import time;time.sleep(60)'],start_new_session=True,stdout=subprocess.DEVNULL)\n"
                 "while True: print('line',flush=True);time.sleep(0.01)")  # as Ninja with a compiler of its own process group

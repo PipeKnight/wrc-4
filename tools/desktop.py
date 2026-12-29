@@ -551,7 +551,10 @@ def main():
                 ready = setup(args)
         if not args.prepare:
             playing()
-            play(args, *ready)
+            try:
+                play(args, *ready)
+            finally:
+                together.let_go()  # the player's editor for keys.ini stays open
 
 
 if __name__ == "__main__":

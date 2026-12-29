@@ -104,6 +104,13 @@ def windows_job():
         print(f"The parts of the setup are not tied together (Windows error {ctypes.get_last_error()})", file=sys.stderr)
 
 
+def let_go():
+    """After the setup: what is started from now on, such as the player's editor for keys.ini, may outlive this program."""
+    if _job:
+        import ctypes
+        ctypes.WinDLL("kernel32").SetInformationJobObject(_job, 9, (ctypes.c_uint32 * 36)(), 144)
+
+
 @contextmanager
 def started(command, **options):
     """subprocess.Popen for a part of the setup. Leaving the block early, also by Ctrl+C, ends the part."""
