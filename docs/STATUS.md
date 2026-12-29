@@ -1,5 +1,21 @@
 # WRC 4 — status
 
+## After 1.0.2, not released yet
+
+On Windows, if Direct3D 12 falls back to the older FXC shader compiler, startup now skips shaders for unused resolutions. The first manual switch to a different scale can take longer. Auto keeps its fast return to 1×. DXC, Vulkan and Metal keep their existing behavior.
+
+## 2026-12-29 · 1.0.2 published, and the check of its files
+
+1.0.2 is out since 29 December, built from `33c9031`. Before that, the finished files went through a check on Linux with the real disc. No fault was found. Only the tools for setup and start changed, so it was shorter than that of 1.0.1.
+
+- **Files.** The Linux packages hold the same files as a build made separately from the same commit. Against 1.0.1 only the version, its description and three Python files differ. The EXE (under Wine) and the Linux package take the real disc and refuse the one of WRC 3. The Mac app holds
+  the same files as the Linux package, and its DMG the same app as its ZIP.
+- **Setup and starts.** A whole setup from an empty folder, two starts, every launcher setting and a stretch of a stage on an NVIDIA card passed.
+- **Update over 1.0.1.** The new setup took 2,178 s on a busy machine and prepared 200 vector programs. Memory card, changed keys and quick save stay the same byte for byte, the old build is removed, and nothing is translated again at the start. A quick save made while driving with 1.0.1 loads in both
+  versions with the same pictures. A saved replay loads: all 66 pictures are the same as in the check of 1.0.1.
+
+Not covered: the game on a real Windows PC, the way from RecompLauncher through the EXE into the game, a start on a Mac, AMD and Intel graphics, and the test by hand.
+
 ## 2026-12-29 · Version 1.0.2
 
 **"The request is not supported" on Windows.** A launcher without a console can leave an input handle that Windows refuses to duplicate. Python does that as soon as the output of a program is redirected and its input is not named, so the start of the game

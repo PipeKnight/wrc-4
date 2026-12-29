@@ -1,5 +1,3 @@
-On Windows, if Direct3D 12 falls back to the older FXC shader compiler, startup now skips shaders for unused resolutions. The first manual switch to a different scale can take longer. Auto keeps its fast return to 1×. DXC, Vulkan and Metal keep their existing behavior.
-
 This version repairs a start on Windows that failed before the game opened.
 
 - **Starts from RecompLauncher.** On some Windows PCs the start from RecompLauncher could end with "The request is not supported". A player reported it for another of my ports, and this one had the same fault. It starts now.
