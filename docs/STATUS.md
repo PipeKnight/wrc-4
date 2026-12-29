@@ -1,5 +1,14 @@
 # WRC 4 — status
 
+## 2026-12-29 · Version 1.0.2
+
+**"The request is not supported" on Windows.** A launcher without a console can leave an input handle that Windows refuses to duplicate. Python does that as soon as the output of a program is redirected and its input is not named, so the start of the game
+could fail with error 50. A player reported it for two other ports. Every start of the setup and of the game names its input now. `tests/test_input_handle.py` starts a program through the port's own start function with such a handle, with and without the
+correction; it needs Windows. All four tests of the file passed on Windows 11. Not tried: the whole way from
+RecompLauncher through the EXE into the game.
+
+The setup that is closed while it unpacks a download needed no repair here: it puts each part in place only when it is complete. The published 1.0.1 of WRC 3 went on after such an interruption. A start without a sound driver works since 0.1.1.
+
 ## 2026-12-28 · 1.0.1 published, and the check of its files
 
 1.0.1 is out since 28 December, built from `6d884b9`. Before that, the finished files went through a full check on Linux with the real disc. No fault was found.
