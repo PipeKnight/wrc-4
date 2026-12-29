@@ -2,7 +2,7 @@ This version stutters less on the first drives, and the setup shows how far it i
 
 - **Faster start with the older FXC shader compiler.** On Windows, when Direct3D 12 uses FXC, startup now skips shaders for unused resolutions. Switching to another scale manually for the first time may take longer. Auto still prepares its fallback to 1×. DXC, Vulkan and Metal keep their existing behavior.
 - **Fewer stutters on the first drives.** The setup now compiles the programs of the vector unit that the game carries, not only those of the one race it plays unseen. Before, the others were compiled while you drove, which was hard on slow processors. The setup takes some minutes longer for it.
-- **The setup keeps talking.** It counts the steps of the compiler, the pictures of the unseen race and the seconds of the graphics card. Before, one line could stand still for minutes.
+- **The setup keeps talking.** It counts the files of the translation, the steps of the compiler, the pictures of the unseen race and the seconds of the graphics card. Before, one line could stand still for minutes.
 - **A second start says what is wrong.** While the game runs, another start ends at once with "The game is already running". Before, it waited without a word until the game was closed.
 - **A closed setup is closed.** On Linux and macOS some compilers could go on after the setup was ended.
 - **Windows: nothing goes on unseen.** When only the program itself is ended, for example in the Task Manager, the setup or the game behind it now ends too. A save that the game is writing at that moment can be lost.

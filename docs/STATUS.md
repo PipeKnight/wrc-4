@@ -9,7 +9,7 @@ WRC II Extreme port (e15b7bb) finds the same modules here.
 **Second start.** The start tool holds the lock of the setup folder while the game runs, so a second start waited in silence. The holder now writes down whether it sets up or plays; a second start waits for a setup and says so, and ends with code 3 while the game runs
 (after my Enthusia port, ce7df8e).
 
-**Progress.** The setup counts the steps of the translator and the runner, the pictures of the unseen race and the seconds of the graphics card, and speaks up after five seconds at the latest when something has moved (after my Enthusia and Bomberman Kart ports).
+**Progress.** The translation of the unpacked game was meant to be counted since the first version, but the setup looked one folder too high and stayed silent, 280 seconds on the test machine. Now the setup counts its files, the steps of the translator and the runner, the pictures of the unseen race and the seconds of the graphics card, and speaks up after five seconds at the latest when something has moved (after my Enthusia and Bomberman Kart ports).
 
 **Everything ends together.** `tools/together.py` is the one of my first WRC port (e7a758f): it ends the whole tree of programs, also compilers that Ninja put into groups of their own. On Windows the EXE ties what it starts to itself (after my Battle Gear 3 port,
 cef1aaa); `tests/windows_launcher.py` checks that and the input that it hands on. When the setup or the game ends by itself, the EXE lets go of the rest first (after my R: Racing Evolution port, be22391): an editor that the player opened with `keys.ini` from the F1 menu

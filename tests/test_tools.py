@@ -216,6 +216,15 @@ class Player(unittest.TestCase):
             "The translator is done", "progress 0.66 Compiling the runner, 1 of 4", "a warning", "progress 0.71 Compiling the runner, 4 of 4"])
         self.assertIn('print("The translator is done", flush=True)', (ROOT / "tools/build.py").read_text())  # held back, it would come after the last step
 
+    def test_the_translation_of_the_unpacked_game_is_counted(self):
+        with tempfile.TemporaryDirectory() as temp:
+            source = Path(temp) / "work-19b/src"
+            source.mkdir(parents=True)
+            for name in ("a.cpp", "b.cpp", "c.cpp", "a.o", "a.hpp"):
+                (source / name).write_text("")
+            (Path(temp) / "1a2c-19a.so").write_text("")
+            self.assertEqual(desktop.translated(Path(temp)), (1, 3))
+
     def test_the_unseen_race_shows_how_far_it_is(self):
         """A stand-in for the runner writes pictures and compiles two programs."""
         runner = """if True:

@@ -174,6 +174,12 @@ def environment(slot, compiler, api="auto"):
     return env
 
 
+def translated(folder):
+    """How many files of the translation the runner has compiled so far, and how many there are. src/runtime/src/ee_live.cpp keeps them in work-*/src."""
+    files = [f.suffix for f in folder.glob("work-*/src/*")]
+    return files.count(".o"), files.count(".cpp")
+
+
 def unpack(slot, command, compiler, jobs):
     """Start the game for a second without a window. It unpacks itself; the runner translates it, which takes minutes, and writes the
     memory out, where tools/vu0.py and tools/vu1.py find the programs of the vector units."""
@@ -191,8 +197,7 @@ def unpack(slot, command, compiler, jobs):
                 if time.monotonic() - started > 5400:
                     raise RuntimeError(f"Translating the game took too long; see {log}")
                 time.sleep(0.5)
-                files = [f.suffix for f in (slot / "ee").glob("work-*/*")]
-                done, total = files.count(".o"), files.count(".cpp")
+                done, total = translated(slot / "ee")
                 if total > 20 and shown < done <= total and (done >= shown + 5 or time.monotonic() - news >= QUIET):
                     shown, news = done, time.monotonic()
                     progress(0.30 + 0.33 * done / total, f"Translating the unpacked game, {done} of {total}")
