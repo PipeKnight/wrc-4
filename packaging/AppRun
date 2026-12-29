@@ -58,7 +58,7 @@ if [ "$#" = 0 ]; then
     set -- --disc "$disc"
 fi
 if [ "$plain" = 1 ] && [ "$(uname -s)" != Darwin ]; then
-    python3 -I -B "$root/tools/desktop.py" "$@" || { code=$?; report "The game could not be set up or started. The newest file in $data/logs says why."; exit $code; }
+    python3 -I -B "$root/tools/desktop.py" "$@" || { code=$?; [ $code != 3 ] || { report "The game is already running. Close it before you start it again."; exit 3; }; report "The game could not be set up or started. The newest file in $data/logs says why."; exit $code; }
     exit 0
 fi
 exec python3 -I -B "$root/tools/desktop.py" "$@"

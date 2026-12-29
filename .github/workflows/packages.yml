@@ -45,6 +45,9 @@ jobs:
           python-version: "3.12"
       - name: Test the disc reader and the player's options
         run: python -B -m unittest discover -s tests
+      - name: Check what the Windows program hands on and that others end with it
+        if: runner.os == 'Windows'
+        run: python -B tests/windows_launcher.py
       - name: Check the RecompLauncher profile
         if: runner.os == 'Linux'
         run: |

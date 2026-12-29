@@ -85,6 +85,7 @@ def main():
     (work / "translate.log").write_text(report.stdout)
     print(report.stdout[-1500:])
     report.check_returncode()
+    print("The translator is done", flush=True)  # tools/desktop.py: the steps that follow belong to the runner
     if any((game / "vu0").glob("*.bin")):
         (game / "vu1").mkdir(exist_ok=True)
         run(build / ("vurecomp" + EXE), game / "vu1", stage, "--vu0-dir", game / "vu0")

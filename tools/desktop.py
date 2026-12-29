@@ -26,9 +26,11 @@ from game import DATA, EDITIONS, NAME, ROUTES, TITLE
 import linux_tools
 import together
 import vu0
+import vu1
 
 CARD = NAME + ".ps2"
 LIB = ".dll" if os.name == "nt" else ".dylib" if sys.platform == "darwin" else ".so"
+QUIET = 5  # seconds without news before the setup reports a smaller step
 RUNNER = "build/ps2run" + EXE
 PAD_LIST = ROOT / "third_party/gamecontrollerdb/gamecontrollerdb.txt"  # button layouts of controllers that SDL does not know
 
@@ -50,27 +52,47 @@ def digest(path):
     return value.hexdigest()
 
 
-@contextmanager
-def locked(folder):
-    """One setup at a time; a second start waits for the first."""
-    folder.mkdir(parents=True, exist_ok=True)
-    with (folder / "setup.lock").open("a+b") as handle:
+class AlreadyRunning(RuntimeError):
+    """The game is open; a second one would have no memory card."""
+
+
+def take(handle):
+    """The lock of the setup folder, which ends with the program that holds it; False while another one has it."""
+    try:
         if os.name == "nt":
             import msvcrt
-            deadline = time.monotonic() + 1800
-            while True:
-                try:
-                    handle.seek(0)
-                    msvcrt.locking(handle.fileno(), msvcrt.LK_NBLCK, 1)
-                    break
-                except OSError:
-                    if time.monotonic() > deadline:
-                        raise RuntimeError("Another setup is still running")
-                    time.sleep(0.5)
+            handle.seek(0)
+            msvcrt.locking(handle.fileno(), msvcrt.LK_NBLCK, 1)
         else:
             import fcntl
-            fcntl.flock(handle, fcntl.LOCK_EX)
-        yield
+            fcntl.flock(handle, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        return True
+    except OSError:
+        return False
+
+
+@contextmanager
+def locked(folder):
+    """One start at a time. The holder writes down whether it sets the game up or plays: a second start waits for a setup, but not for a game."""
+    folder.mkdir(parents=True, exist_ok=True)
+    note, waiting, deadline = folder / "holder.txt", False, time.monotonic() + 7200
+    with (folder / "setup.lock").open("a+b") as handle:
+        while not take(handle):
+            with contextlib.suppress(OSError):
+                if note.read_text() == "game":
+                    raise AlreadyRunning("The game is already running. Close it before you start it again.")
+            if not waiting:
+                print("Waiting until another setup of this game has finished", flush=True)
+            waiting = True
+            if time.monotonic() > deadline:
+                raise RuntimeError("Another setup is still running")
+            time.sleep(0.5)
+        try:
+            note.write_text("setup")
+            yield lambda: note.write_text("game")
+        finally:
+            with contextlib.suppress(OSError):
+                note.unlink()
 
 
 class Log:
@@ -154,7 +176,7 @@ def environment(slot, compiler, api="auto"):
 
 def unpack(slot, command, compiler, jobs):
     """Start the game for a second without a window. It unpacks itself; the runner translates it, which takes minutes, and writes the
-    memory out, where tools/vu0.py finds the programs of the first vector unit."""
+    memory out, where tools/vu0.py and tools/vu1.py find the programs of the vector units."""
     (slot / "ee").mkdir(exist_ok=True)
     log = slot / "unpack.log"
     with tempfile.TemporaryDirectory(dir=slot) as temp:
@@ -163,21 +185,63 @@ def unpack(slot, command, compiler, jobs):
         with log.open("wb") as stream, together.started(
                 [*command, "--game-dir", temp, "--quick-dir", temp, "--no-record", "--misses", Path(temp) / "misses.txt", "--rtc", "17000",
                  "--frames", str(vu0.FRAMES)], env=env, stdout=stream, stderr=subprocess.STDOUT) as game:
-            started, shown = time.monotonic(), 0
+            started = news = time.monotonic()
+            shown = 0
             while game.poll() is None:
                 if time.monotonic() - started > 5400:
                     raise RuntimeError(f"Translating the game took too long; see {log}")
                 time.sleep(0.5)
                 files = [f.suffix for f in (slot / "ee").glob("work-*/*")]
                 done, total = files.count(".o"), files.count(".cpp")
-                if total > 20 and shown + 5 <= done <= total:
-                    shown = done
+                if total > 20 and shown < done <= total and (done >= shown + 5 or time.monotonic() - news >= QUIET):
+                    shown, news = done, time.monotonic()
                     progress(0.30 + 0.33 * done / total, f"Translating the unpacked game, {done} of {total}")
         text = log.read_text(errors="replace")
         if game.returncode or f"stopped after {vu0.FRAMES} frames" not in text or not list((slot / "ee").glob("*" + LIB)):
             raise RuntimeError(f"The game could not be translated; see {log}")
         if not vu0.cut(Path(temp) / "memory.bin", slot / "game/vu0"):
             print("This version of the game has other programs for the first vector unit. They are interpreted, which is slower", flush=True)
+        if not vu1.cut(Path(temp) / "memory.bin", slot / "game/vu1"):
+            print("This version of the game has other programs for the second vector unit. They are compiled while playing", flush=True)
+
+
+def watch(command, env, stream, look, timeout=3600):
+    """together.run() that calls look() once a second while the program runs."""
+    with together.started(command, env=env, stdout=stream, stderr=subprocess.STDOUT) as part:
+        end = time.monotonic() + timeout
+        while True:
+            try:
+                status = part.wait(1)
+                break
+            except subprocess.TimeoutExpired:
+                if time.monotonic() > end:
+                    raise
+                look()
+    if status:
+        raise subprocess.CalledProcessError(status, command[0])
+
+
+def programs_made(vu, text, known):
+    """Vector programs finished so far: those of the finished libraries, which the log names, and those in the files compiled for the next one.
+    known keeps what was counted: each file is opened once only, because Windows cannot delete a file that somebody reads."""
+    made = sum(int(n) for n in re.findall(r"\] (\d+) new vector programs compiled in ", text))
+    for file in vu.glob("work-*/src/vu1_*.o"):
+        try:
+            if file not in known:
+                known[file] = len(re.findall(r"^void \w+\(Vu0Regs &r, std::uint8_t \*mem\) \{$", file.with_suffix(".cpp").read_text(errors="replace"), re.M))
+            made += known[file]
+        except OSError:  # the library is finished and its folder just goes away
+            pass
+    return made
+
+
+def picture_reached(folder):
+    """How far an unseen race is: the number of the last picture that the game wrote. The ones before it are deleted."""
+    done = sorted((int(re.sub(r"\D", "", file.stem)), file) for file in folder.glob("*.ppm"))
+    for _, file in done[:-1]:  # the last one can still be open
+        with contextlib.suppress(OSError):
+            file.unlink()
+    return done[-1][0] if done else 0
 
 
 def warm(slot, command, compiler):
@@ -186,10 +250,11 @@ def warm(slot, command, compiler):
     env = environment(slot, compiler, "software")
     env.update(PS2_TEST_DRAW_EVERY="1000", PS2_VU_LIVE_PRIORITY="normal", PS2_VU_LIVE_JOBS="2")
     programs = 0
-    steps = [(0.72 + 0.26 * i / len(ROUTES), name, frames) for i, (name, frames) in enumerate(ROUTES.items())]
+    known, share = {}, 0.26 / len(ROUTES)
+    steps = [(0.72 + share * i, name, frames) for i, (name, frames) in enumerate(ROUTES.items())]
     for part, name, frames in (*steps, (0.98, "reload", 1)):
         progress(part, "Checking the vector programs" if name == "reload" else "Preparing the vector programs")
-        presses = []
+        presses, reached, made, news = [], 0, 0, time.monotonic()
         if name in ROUTES:
             for line in (ROOT / f"tests/{name}.route").read_text().splitlines():
                 step = line.split("#")[0].strip()
@@ -197,11 +262,22 @@ def warm(slot, command, compiler):
                     presses += ["--axis" if step.count(":") == 3 else "--press", step]
         with tempfile.TemporaryDirectory(dir=slot) as temp:
             log = slot / f"warm-{name}.log"
+
+            def look():  # minutes pass here on a slow computer; without a sign of life they look like a hang
+                nonlocal reached, made, news
+                if name not in ROUTES or time.monotonic() - news < QUIET:
+                    return
+                picture = max(reached, picture_reached(Path(temp)))
+                count = max(made, programs_made(slot / "vu", log.read_text(errors="replace"), known))  # a library is uncounted for a moment
+                if (picture, count) == (reached, made):
+                    return
+                reached, made, news = picture, count, time.monotonic()
+                progress(part + share * picture / frames, f"Playing the start of a race unseen, picture {picture} of {frames}" +
+                         (f", {count} more vector programs compiled" if count else ""))
             with log.open("wb") as stream:
-                together.run([*command, "--game-dir", temp, "--quick-dir", temp, "--no-record", "--misses", Path(temp) / "misses.txt",
-                                "--memcard", str(Path(temp) / "card.ps2"), "--rtc", "17000",  # the clock the route was recorded with
-                                "--frames", str(frames), *presses], env=env, stdout=stream, stderr=subprocess.STDOUT,
-                               timeout=3600)
+                watch([*command, "--game-dir", temp, "--quick-dir", temp, "--no-record", "--misses", str(Path(temp) / "misses.txt"),
+                       "--memcard", str(Path(temp) / "card.ps2"), "--rtc", "17000",  # the clock the route was recorded with
+                       "--frames", str(frames), *(["--frames-dir", temp, "--frame-every", "100"] if name in ROUTES else []), *presses], env, stream, look)
             missed = (Path(temp) / "misses.txt").exists()
         text = log.read_text(errors="replace")
         if missed or f"stopped after {frames} frames" not in text or "frame limit reached" not in text:
@@ -212,9 +288,11 @@ def warm(slot, command, compiler):
     loaded = re.search(r"\] loaded (\d+) compiled vector programs from ", text)
     if not re.search(r"\] loaded \d+ translated code windows from ", text) or "translating it now" in text:
         raise RuntimeError(f"The translated game was not used again; see {log}")
-    if not programs or not loaded or int(loaded[1]) != programs:
+    if (int(loaded[1]) if loaded else 0) != programs:
         raise RuntimeError(f"{programs} vector programs were compiled, but the next start loaded {loaded[1] if loaded else 'none'}")
-    print(f"{programs} vector programs ready", flush=True)
+    if not programs and not any((slot / "game/vu1").glob("*.bin")):
+        raise RuntimeError(f"No vector programs were compiled; see {log}")
+    print(f"{programs} more vector programs ready", flush=True)
 
 
 def prepare_programs(slot, command, compiler):
@@ -239,10 +317,17 @@ def warm_card(slot, command, compiler, api="auto"):
     if sys.platform == "darwin":
         env["PS2_SDL_RENDERER"] = "1"  # SDL has no Metal window without a screen; the card's programs are made all the same
     log = slot / "warm-card.log"
+    start = news = time.monotonic()
+
+    def look():  # the driver says nothing about how far it is
+        nonlocal news
+        if time.monotonic() - news >= 3 * QUIET:
+            news = time.monotonic()
+            progress(0.99, f"Preparing the graphics card, {news - start:.0f} seconds so far")
     try:
         with tempfile.TemporaryDirectory(dir=slot, ignore_cleanup_errors=True) as temp, log.open("wb") as stream:
-            together.run([*command, "--game-dir", temp, "--quick-dir", temp, "--no-record", "--misses", Path(temp) / "misses.txt", "--window",
-                            "--frames", "2"], env=env, stdout=stream, stderr=subprocess.STDOUT, timeout=600)
+            watch([*command, "--game-dir", temp, "--quick-dir", temp, "--no-record", "--misses", str(Path(temp) / "misses.txt"), "--window",
+                   "--frames", "2"], env, stream, look, timeout=600)
         text = log.read_text(errors="replace")
         if "using the software renderer" in text:
             api = "Metal" if sys.platform == "darwin" else "Direct3D 12 or Vulkan" if os.name == "nt" else "Vulkan"
@@ -258,17 +343,29 @@ def runner_command(slot, info, image):
     return [str(slot / RUNNER), str(slot / "game" / info["program"]), "--disc", str(image), info["video"]]
 
 
-def compile_runner(args, slot, base, start, share, least):
+def follow(lines, start, share):
+    """Pass on what the build says and turn its steps into progress: first the translator, a minute or more on a slow computer, then the runner.
+    A build that goes on after an interruption has only a few steps left, so their number does not tell the two apart."""
+    translated, shown, news = False, 0.0, time.monotonic()
+    for line in lines:
+        step = re.match(r"\[([1-9]\d*)/(\d+)\] ", line)  # step 0 is a check that Ninja makes for itself
+        if not step:
+            print(line, end="", flush=True)
+            translated = translated or line.startswith("The translator is done")
+            continue
+        done, count = map(int, step.groups())
+        if not translated:
+            progress(start, f"Building the translator, {done} of {count}")
+        elif done / count >= shown + 0.02 or time.monotonic() - news >= QUIET:
+            shown, news = done / count, time.monotonic()
+            progress(start + share * shown, f"Compiling the runner, {done} of {count}")
+
+
+def compile_runner(args, slot, base, start, share):
     with together.started([sys.executable, "-I", "-B", ROOT / "tools/build.py", "--work", slot, "--downloads", base / "downloads", "--jobs", str(args.jobs),
                            "--cpu", args.cpu], stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, encoding="utf-8", errors="replace") as build:
-        shown = 0.0
-        for line in build.stdout:
-            step = re.match(r"\[(\d+)/(\d+)\] ", line)
-            if not step:
-                print(line, end="", flush=True)
-            elif int(step[2]) > least and int(step[1]) / int(step[2]) >= shown + 0.02:
-                shown = int(step[1]) / int(step[2])
-                progress(start + share * shown, f"Compiling the runner, {step[1]} of {step[2]}")
+        follow(build.stdout, start, share)
+        build.wait()  # its output ends a moment before it does; leaving the block then would end it by force
     if build.returncode:
         raise RuntimeError("The game could not be built; the messages above say why")
 
@@ -281,7 +378,7 @@ def slot_for(base, elf):
     key = hashlib.sha256(elf)
     key.update(backend.revision().encode())
     key.update(subprocess.check_output([compiler, "--version"], stdin=subprocess.DEVNULL))
-    for name in ("build.py", "disc.py", "desktop.py", "game.py", "linux_tools.py", "vu0.py"):
+    for name in ("build.py", "disc.py", "desktop.py", "game.py", "linux_tools.py", "vu0.py", "vu1.py"):
         key.update((ROOT / "tools" / name).read_bytes())
     return base / key.hexdigest()[:20], compiler
 
@@ -315,15 +412,17 @@ def setup(args):
         print(note, flush=True)
     discs.prepare(source, slot / "game", args.disc, image)
     (slot / "ready.json").unlink(missing_ok=True)
-    for old in ("vu", "ee", "game/vu0"):  # may hold half-written files of an interrupted setup
+    for old in ("vu", "ee", "game/vu0", "game/vu1"):  # may hold half-written files of an interrupted setup
         shutil.rmtree(slot / old, ignore_errors=True)
+    for old in slot.glob("tmp????????"):  # folders of a setup that was ended by force
+        shutil.rmtree(old, ignore_errors=True)
     command = runner_command(slot, info, image)
     progress(0.04, "Building the runner")
-    compile_runner(args, slot, base, 0.04, 0.25, 80)  # 80: the runner, not the small translator
+    compile_runner(args, slot, base, 0.04, 0.25)
     progress(0.30, "Translating the unpacked game; this takes several minutes")
     unpack(slot, command, compiler, args.jobs)
-    progress(0.64, "Adding the first vector unit's programs")
-    compile_runner(args, slot, base, 0.64, 0.07, 3)
+    progress(0.64, "Adding the programs of the vector units")
+    compile_runner(args, slot, base, 0.64, 0.07)
     prepare_programs(slot, command, compiler)
     if args.api != "software":
         warm_card(slot, command, compiler, args.api)
@@ -444,13 +543,14 @@ def main():
         return
     args.data_dir = args.data_dir.resolve()
     args.setup_dir = (args.setup_dir or args.data_dir / "cache/setup").resolve()
-    with locked(args.setup_dir):
+    with locked(args.setup_dir) as playing:
         if args.direct:
             ready = setup(args)
         else:
             with Log(args.data_dir / "logs" / time.strftime("setup-%Y%m%d-%H%M%S.log")):
                 ready = setup(args)
         if not args.prepare:
+            playing()
             play(args, *ready)
 
 
@@ -461,5 +561,8 @@ if __name__ == "__main__":
         if "--prepare" in sys.argv:
             print(f"wrong-input game {error}", flush=True)
         sys.exit(f"{TITLE}: Error: {error}")
+    except AlreadyRunning as error:
+        print(f"{TITLE}: {error}", file=sys.stderr)
+        sys.exit(3)
     except (RuntimeError, ValueError, OSError, subprocess.SubprocessError) as error:
         sys.exit(f"{TITLE}: Error: {error}")

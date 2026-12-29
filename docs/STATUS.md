@@ -2,6 +2,18 @@
 
 ## After 1.0.2, not released yet
 
+**Vector programs in the setup.** `tools/vu1.py` takes the programs of the second vector unit from the game's memory, one second after power-on, and the build compiles them in: the starts seen while driving WRC 3 and WRC 4, the ones the same programs have in
+WRC: Rally Evolved, the head of every program and each place where the game goes on after a pause. For this game that makes 507 starts in 31 programs. So the unseen race of the setup has fewer left to compile. A start that is still missing is compiled while playing, as before. The search rule of my
+WRC II Extreme port (e15b7bb) finds the same modules here.
+
+**Second start.** The start tool holds the lock of the setup folder while the game runs, so a second start waited in silence. The holder now writes down whether it sets up or plays; a second start waits for a setup and says so, and ends with code 3 while the game runs
+(after my Enthusia port, ce7df8e).
+
+**Progress.** The setup counts the steps of the translator and the runner, the pictures of the unseen race and the seconds of the graphics card, and speaks up after five seconds at the latest when something has moved (after my Enthusia and Bomberman Kart ports).
+
+**Everything ends together.** `tools/together.py` is the one of my first WRC port (e7a758f): it ends the whole tree of programs, also compilers that Ninja put into groups of their own. On Windows the EXE ties what it starts to itself (after my Battle Gear 3 port,
+cef1aaa); `tests/windows_launcher.py` checks that and the input that it hands on.
+
 On Windows, if Direct3D 12 falls back to the older FXC shader compiler, startup now skips shaders for unused resolutions. The first manual switch to a different scale can take longer. Auto keeps its fast return to 1×. DXC, Vulkan and Metal keep their existing behavior.
 
 ## 2026-12-29 · 1.0.2 published, and the check of its files
