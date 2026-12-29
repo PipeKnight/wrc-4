@@ -172,6 +172,11 @@ class Player(unittest.TestCase):
                     desktop.warm_card(Path(temp), command, "clang++")
                 self.assertIn("was not prepared", out.getvalue())
 
+    def test_the_setup_prepares_every_resolution(self):
+        with tempfile.TemporaryDirectory() as temp, contextlib.redirect_stdout(io.StringIO()):
+            desktop.warm_card(Path(temp), [sys.executable, "-c", "import os;print('all', os.environ.get('PS2_PREWARM_STANDARD'))"], "clang++")
+            self.assertIn("all 1", (Path(temp) / "warm-card.log").read_text())
+
     def test_no_part_of_the_setup_outlives_it(self):
         part = "import subprocess,sys,time;subprocess.Popen([sys.executable,'-c','import time;time.sleep(60)']);print('up',flush=True);time.sleep(60)"
         setup = f"import sys;sys.path.insert(0,{str(ROOT / 'tools')!r});import together;together.run([sys.executable,'-c',{part!r}])"

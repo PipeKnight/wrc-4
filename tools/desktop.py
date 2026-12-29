@@ -232,18 +232,19 @@ def prepare_programs(slot, command, compiler):
 
 
 def warm_card(slot, command, compiler, api="auto"):
-    """Let the graphics driver compile the game's shaders now. Otherwise it does so at the first start, behind a black window. The driver keeps them
+    """Let the graphics driver compile the game's shaders now. Otherwise it does so while the player waits for the first picture. The driver keeps them
     for later starts, if it has a cache; NVIDIA's on Linux keeps them apart by DISPLAY, so the environment stays as it is. Never a reason to fail."""
     progress(0.99, "Preparing the graphics card")
     env = environment(slot, compiler, api)
-    env.update(SDL_VIDEODRIVER="dummy", SDL_AUDIODRIVER="dummy", PS2_NO_SDL_PICTURE="1")  # no window, but the card draws
+    env.update(SDL_VIDEODRIVER="dummy", SDL_AUDIODRIVER="dummy", PS2_NO_SDL_PICTURE="1",  # no window, but the card draws
+               PS2_PREWARM_STANDARD="1")  # every resolution now; the game itself builds only the chosen one before its first picture
     if sys.platform == "darwin":
         env["PS2_SDL_RENDERER"] = "1"  # SDL has no Metal window without a screen; the card's programs are made all the same
     log = slot / "warm-card.log"
     try:
         with tempfile.TemporaryDirectory(dir=slot, ignore_cleanup_errors=True) as temp, log.open("wb") as stream:
             together.run([*command, "--game-dir", temp, "--quick-dir", temp, "--no-record", "--misses", Path(temp) / "misses.txt", "--window",
-                            "--frames", "2"], env=env, stdout=stream, stderr=subprocess.STDOUT, timeout=180)
+                            "--frames", "2"], env=env, stdout=stream, stderr=subprocess.STDOUT, timeout=600)
         text = log.read_text(errors="replace")
         if "using the software renderer" in text:
             api = "Metal" if sys.platform == "darwin" else "Direct3D 12 or Vulkan" if os.name == "nt" else "Vulkan"

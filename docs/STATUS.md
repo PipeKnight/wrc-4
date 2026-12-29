@@ -1,5 +1,32 @@
 # WRC 4 — status
 
+## 2026-12-28 · 1.0.1 published, and the check of its files
+
+1.0.1 is out since 28 December, built from `6d884b9`. Before that, the finished files went through a full check on Linux with the real disc. No fault was found.
+
+- **Files.** The Linux packages hold the same files as a build made separately from the same commit, and the EXE holds the same sources. The EXE (under Wine) and the Linux package take the real disc and refuse the one of WRC 3. In the Mac files the
+  contents, version, icon and launcher profile were checked; the ZIP and the DMG hold the same app.
+- **Setup and starts.** The whole setup from an empty folder passed (2,017 s on a busy machine, 200 vector programs prepared), then two starts, every launcher setting and a stretch of a stage on an NVIDIA card.
+- **First start.** With an empty driver cache the shaders of the chosen resolution took 6.9 and 6.1 s, with "Preparing the graphics card" on the screen; under 0.2 s at the next start.
+- **Sound.** 3,600 frames with the same presses, through the language screen and the title into the menu: what the sound chip puts out is the same as in 1.0.0, byte for byte. The sound device got it without a gap in both versions. Nobody listened to it.
+- **Update over 1.0.0.** Memory card, changed keys and quick save stay the same byte for byte, the old build is removed, and nothing is translated again at the start. A quick save made while driving with 1.0.0 loads in both versions with the same
+  pictures. The profile and the saved replay load from the card: all 66 compared pictures are the same as with 1.0.0.
+
+Not covered: a real Windows PC, a start on a Mac, AMD and Intel graphics, and the test by hand.
+
+## 2026-12-28 · Version 1.0.1
+
+**The first picture comes sooner.** A player of my Rally Evolved port waited minutes behind a black window on Windows, and this port had the same fault: it built the shaders of 1x, 2x, 3x
+and 4x before its first picture. Under Direct3D 12, the default on Windows, a part of that comes back at every start and cannot be prepared by the setup. `patches/programs-later.patch` from
+the port of The Fast and the Furious builds only the chosen resolution first, says "Preparing the graphics card" in the window and builds the others in the background. For Intel graphics
+it also prepares the shorter programs for 32-bit pictures at 1x. `patches/old-compiler-last.patch` from the Rally Evolved port takes Vulkan before the old shader compiler of Windows, which can need minutes.
+Time to the first picture on Linux with an NVIDIA card on a busy test machine, median of five starts in turns with 1.0.0: 48 s before and 14 s now with an empty driver cache, 2.3 s and 2.0 s with a
+filled one. A paused stage at 1x and at 3x looks the same in both versions to the last pixel, whether 3x was ready, chosen before it was ready, or left again for 1x. A whole setup with the real disc, unit tests and `ps2padtest` passed.
+Measured with the Rally Evolved port, which has the same graphics part, on two slow cores under Wine with an NVIDIA card: shaders before the game runs, Direct3D 12 with DXC, 35 s before and 7 s now at
+the first start, 23 s and 5 s at the second. Not tested: a real Windows PC, a Mac.
+
+**The session log reaches RecompLauncher** also through the output of the program, so that every report holds it. A unit test covers it.
+
 ## 2026-12-27 · Version 1.0.0
 
 **How to leave the game.** `patches/start-hint.patch` from the Rally Evolved port shows "F1: menu and quit" once per start, for five seconds after about a second of pictures. Seen at 1280x720 and at 640x480: it stands
