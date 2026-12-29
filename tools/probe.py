@@ -46,7 +46,8 @@ def main():
     cache = game / "live"
     cache.mkdir(exist_ok=True)
     env = {k: v for k, v in os.environ.items() if not k.startswith("PS2_")}
-    env.update(PS2_EE_LIVE=str(cache), PS2_EE_LIVE_REPEATED_INTERPRET="1", PS2_EE_LIVE_JOBS="2",
+    # Translated once at the normal level, as the setup does. The quick first translation is slower code.
+    env.update(PS2_EE_LIVE=str(cache), PS2_EE_LIVE_QUICK="off", PS2_EE_LIVE_REPEATED_INTERPRET="1", PS2_EE_LIVE_JOBS="2",
                PS2_VU_CXX="clang++", PS2_VU_INTERPRET="1", PS2_LANGUAGE="1",
                PS2_VU_DEFER_XGKICK="1")
     if a.soft:
