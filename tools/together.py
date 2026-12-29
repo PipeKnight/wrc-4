@@ -39,6 +39,7 @@ def windows_job():
 @contextmanager
 def started(command, **options):
     """subprocess.Popen for a part of the setup. Leaving the block early, also by Ctrl+C, ends the part."""
+    options.setdefault("stdin", subprocess.DEVNULL)  # a launcher can leave an input that Windows refuses to pass on
     if os.name == "nt":
         windows_job()
         part = subprocess.Popen(command, **options)
