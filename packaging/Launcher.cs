@@ -306,6 +306,7 @@ class Launcher {
 
     static int Move(GameFolder folder, string from, string to) {
         if (from == null || !Directory.Exists(from)) throw new IOException("There are no files of the game to move yet.");
+        GameFolder.CheckNotRunning(from);
         bool ask = to == null;
         if (ask && (to = folder.Ask(from)) == null) return 0;
         to = folder.Move(from, to, Console.WriteLine);

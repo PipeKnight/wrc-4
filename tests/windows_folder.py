@@ -26,6 +26,17 @@ NAME, CARD, WINE = f"FolderTest{PART.title()}Recomp", "WRC4.ps2", bool(os.enviro
 REPORT = r"""using System; using System.Diagnostics; using System.IO;
 class Report {
     static void Main(string[] args) {
+        if (args.Length > 0 && args[0] == "play") {  // stands in for the game
+            File.WriteAllText(args[1], Process.GetCurrentProcess().Id.ToString());
+            System.Threading.Thread.Sleep(120000);
+            return;
+        }
+        string game = Environment.GetEnvironmentVariable("TEST_GAME");
+        if (!String.IsNullOrEmpty(game)) {
+            File.WriteAllText(game + ".python", Process.GetCurrentProcess().Id.ToString());
+            using (var run = Process.Start(new ProcessStartInfo(game, "play \"" + game + ".pid\"") {UseShellExecute = false})) run.WaitForExit();
+            return;
+        }
         string temp = Path.GetTempPath().TrimEnd('\\'), data = Environment.GetEnvironmentVariable("WRC4_DATA"), cmake = "not asked";
         string project = Environment.GetEnvironmentVariable("TEST_PROJECT");
         if (!String.IsNullOrEmpty(project)) {
@@ -306,6 +317,30 @@ def moving_parts(temp, other, report, disc, note, usual, built):
             handle.seek(0)
             msvcrt.locking(handle.fileno(), msvcrt.LK_UNLCK, 1)
         (usual / "cache/setup/setup.lock").unlink()
+    # Closing the start program takes the game along. But when Python in the middle ends, it lets go of the game, which goes on, and the lock is gone
+    game = usual / "cache/setup/build/ps2run.exe"
+    shutil.copy(os.environ["TEST_PYTHON"], game)
+    before = tree(usual)
+    run = Program(alone / "Game.exe", report, TEST_GAME=str(game))
+    pids = [game.with_name("ps2run.exe.python"), game.with_name("ps2run.exe.pid")]
+    end = time.monotonic() + 60
+    while time.monotonic() < end and not (pids[1].is_file() and pids[1].read_text().strip()):
+        time.sleep(0.1)
+    ids = [int(f.read_text()) for f in pids]
+    os.kill(ids[0], 9)
+    run.dismiss()
+    run.process.wait(60)
+    time.sleep(0.5)
+    got = Program(alone / "Game.exe", report, "--move", other / "During the game").end()
+    check("while only the game itself still runs nothing is moved", got[0] and "still running" in got[-1] and (usual / CARD).exists() and not (other / "During the game").exists(), (got[0], got[-1]))
+    os.kill(ids[1], 9)
+    time.sleep(0.5)
+    if not usual.exists():  # it was moved after all
+        raise SystemExit("The running game was moved")
+    for file in pids:
+        file.unlink()
+    check("and nothing is changed", all(tree(usual).get(k) == v for k, v in before.items() if k != "disc.txt"), set(tree(usual).items()) ^ set(before.items()))
+    Program(alone / "Game.exe", report).end()
     for i in range(400 if WINE else 1500):
         (usual / "cache/setup" / f"{i}.o").write_bytes(bytes(9000))
     before = tree(usual)
