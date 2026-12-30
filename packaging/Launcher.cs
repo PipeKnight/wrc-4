@@ -105,7 +105,7 @@ class Launcher {
     }
 
     // CMake reads its own folder as a pattern, so with square brackets in the path it does not find its list of compilers. The short name of the folder
-    // does not help, because CMake looks the long one up again. So it runs from a copy, without its manual.
+    // does not help under Wine, where CMake gets the long one again. A copy, without the manual, does.
     static string CMakeBin(string portable, string tmp) {
         string root = Path.Combine(portable, "cmake"), copy = Path.Combine(tmp, "cmake");
         if (root.Contains("[")) {
