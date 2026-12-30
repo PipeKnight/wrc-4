@@ -1,5 +1,11 @@
 # WRC 4 — status
 
+## After 1.0.3, not released yet
+
+**Travel of triggers and pedals.** The car reacts from pressure 22 and has full throttle by 104 of 255; nothing was measured between 80 and 104, the brake in the same way (24 gives 5 %, 32 gives 15 %, 40 gives 25 %, 56 gives 46 %, 64 gives 56 %, 80 gives 75 %). It was measured with recorded pressures from a saved stage in the build of 1.0.2. Up to 1.0.3 more than half of the travel of an analog trigger or pedal
+did nothing. `--controls racing-triggers` and `--controls wheel` now spread the travel over 22 to 104 (`patches/pad-pedal-range.patch`, from my Kaido Battle 2 port). The classic layout keeps its pressures. The controller tests pass in all three
+layouts with and without the range (`ps2padtest`), now also the pedals of a wheel. Nobody has driven with it yet, neither with a real trigger nor with a wheel.
+
 ## After 1.0.2, not released yet
 
 **Vector programs in the setup.** `tools/vu1.py` takes the programs of the second vector unit from the game's memory, one second after power-on, and the build compiles them in: the starts seen while driving WRC 3 and WRC 4, the ones the same programs have in
@@ -394,7 +400,7 @@ decodes, 121,134 random look-ups equal the old search.
   255 at the start. In WRC 3, which has the same patches, `texel-rounding` alone explains such changes; not separated here.
 - **Self-tests** (`tools/selftest.sh`): saved reverb step sample-exact, 108 IOP thread checks, pad 79 (classic), 90 (racing
   triggers) and 22 (wheel), 0 failed.
-- Not taken: `pad-pedal-range` and multitap (not examined for this game). Achievements: the patch lies in the folder but was
+- Not taken: `pad-pedal-range` (taken after 1.0.3, see above) and multitap (not examined for this game). Achievements: the patch lies in the folder but was
   never applied, so there are none.
 
 ## 2026-12-24 · The refused 0xD1700-byte allocation is harmless

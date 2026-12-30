@@ -145,3 +145,4 @@ start-hint.patch
 slow-seconds.patch
 programs-later.patch
 old-compiler-last.patch
+pad-pedal-range.patch

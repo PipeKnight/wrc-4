@@ -93,9 +93,9 @@ def main():
         subprocess.run(["cmake", "--build", work / "build", "-j", str(args.jobs), "--target", "ps2padtest", *tests], check=True)
         for test in tests:
             subprocess.run([work / ("build/" + test + desktop.EXE)], cwd=work, check=True, timeout=120)
-        for layout in ("classic", "racing-triggers", "wheel"):
+        for layout, pedals in (("classic", ""), ("racing-triggers", ""), ("wheel", ""), ("racing-triggers", desktop.PEDALS), ("wheel", desktop.PEDALS)):
             subprocess.run([work / ("build/ps2padtest" + desktop.EXE)], cwd=work, check=True, timeout=120, stdout=subprocess.DEVNULL,
-                           env=dict(env, PS2_PAD_PROFILE=layout))
+                           env=dict(env, PS2_PAD_PROFILE=layout, **({"PS2_PAD_PEDAL_RANGE": pedals} if pedals else {})))
         listed = args.support.resolve() / "third_party/gamecontrollerdb/gamecontrollerdb.txt"  # every 8BitDo entry of the list
         subprocess.run([work / ("build/ps2padtest" + desktop.EXE)], cwd=work, check=True, timeout=240, stdout=subprocess.DEVNULL,
                        env=dict(env, PS2_PAD_LIST=str(listed), PS2_PAD_LIST_PLATFORM="Windows"))
