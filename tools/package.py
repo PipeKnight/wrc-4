@@ -18,7 +18,7 @@ from build import ROOT, run
 from desktop import digest
 from game import EDITIONS, NAME, PROJECT, ROUTES, TITLE
 
-NEXT = "1.0.3"  # the only place that names the version
+NEXT = "1.0.4"  # the only place that names the version
 # A release build asks for this version by name (RELEASE_VERSION, set by a manual start of the workflow). Every other build says -dev.
 VERSION = NEXT if os.environ.get("RELEASE_VERSION") else NEXT + "-dev"
 if os.environ.get("RELEASE_VERSION") not in (None, "", NEXT):
@@ -120,9 +120,10 @@ def windows(stage, app, output):
                 archive.write(file, file.relative_to(app / "support"))
     compiler = Path(os.environ["SystemRoot"]) / "Microsoft.NET/Framework64/v4.0.30319/csc.exe"
     program = output / f"{NAME}-Windows-x64.exe"
-    (stage / "Launcher.cs").write_bytes(stamped("Launcher.cs"))
-    run(compiler, "/nologo", "/target:exe", "/platform:x64", "/optimize+", "/r:System.Windows.Forms.dll", "/r:System.IO.Compression.dll",
-        "/r:System.IO.Compression.FileSystem.dll", f"/win32icon:{PACKAGING / 'icon.ico'}", f"/resource:{payload},Support", f"/out:{program}", stage / "Launcher.cs")
+    for name in ("Launcher.cs", "GameFolder.cs"):
+        (stage / name).write_bytes(stamped(name))
+    run(compiler, "/nologo", "/target:exe", "/platform:x64", "/optimize+", "/r:System.Windows.Forms.dll", "/r:System.Drawing.dll", "/r:System.IO.Compression.dll",
+        "/r:System.IO.Compression.FileSystem.dll", f"/win32icon:{PACKAGING / 'icon.ico'}", f"/resource:{payload},Support", f"/out:{program}", stage / "Launcher.cs", stage / "GameFolder.cs")
     bundle = output / f"{NAME}-Easy-Setup-Windows-x64.zip"
     with zipfile.ZipFile(bundle, "w", compression=zipfile.ZIP_DEFLATED) as archive:
         archive.write(program, program.name)

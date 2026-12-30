@@ -48,6 +48,10 @@ jobs:
       - name: Check what the Windows program hands on and that others end with it
         if: runner.os == 'Windows'
         run: python -B tests/windows_launcher.py
+      - name: Check where the Windows program puts its files
+        if: runner.os == 'Windows'
+        timeout-minutes: 10
+        run: python -B tests/windows_folder.py
       - name: Check the RecompLauncher profile
         if: runner.os == 'Linux'
         run: |

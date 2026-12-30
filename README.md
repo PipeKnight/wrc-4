@@ -40,8 +40,20 @@ Start it and choose your disc image. The first start builds the game, which took
 about 1.2 GB more for the tools. A Linux system without Clang, CMake, Ninja and the SDL2 development files, such as SteamOS, downloads 320 MB
 of build tools into the data folder; they take 1.5 GB there and change nothing in the system. If the data folder's path has characters such
 as `:` `,` `[` in it, the tools go to `~/.local/share/game-build-tools` instead, because CMake cannot work from such a place. Later starts go straight to the game.
-If something fails, the newest file in the folder `logs` says why. Memory card, keys, quick saves and logs are kept in the data folder:
-`%LOCALAPPDATA%\WRC4Recomp`, `~/.local/share/WRC4Recomp` or `~/Library/Application Support/WRC4Recomp`.
+If something fails, the newest file in the folder `logs` says why.
+
+**The data folder** holds everything of the game: memory card, keys, quick saves, logs, the build tools and the compiled game, about 1.4 GB on Windows.
+Deleting it removes the game. The program says at the start where it is.
+
+- **Windows, from 1.0.4 on:** the first start asks for the folder, shows the free space of the drive and suggests `WRC4Recomp` beside the program.
+  If you have played an older version, its folder stays in use: `%LOCALAPPDATA%\WRC4Recomp`. To move it, hold Shift while you start the program,
+  or start it with `--move`. A small file `WRC4Recomp.txt` in `%LOCALAPPDATA%` only notes the folder, so that a newer program finds it.
+  `--where` lists where everything is.
+- **Linux:** `~/.local/share/WRC4Recomp`.
+- **macOS:** `~/Library/Application Support/WRC4Recomp`.
+- **RecompLauncher** keeps it in `recompdata` inside the game's folder.
+
+On Linux and macOS, `WRC4_DATA` or `--data-dir` names another folder. Graphics drivers keep their own stores of finished graphics programs elsewhere.
 
 - **F1**, or Select and Start together, opens the menu: quick saves, picture, resolution, keys, quit. A note at the start says so.
 - The keyboard has new keys since 1.0.0, made for driving. A `keys.ini` with changed keys stays as it is; otherwise the new keys replace the

@@ -2,6 +2,10 @@
 
 ## After 1.0.3, not released yet
 
+**Choice of the folder on Windows.** The first start asks where the game's files go; before, they went to `%LOCALAPPDATA%` on drive C. `packaging/GameFolder.cs` and `tests/windows_folder.py` are those of my The Fast and the Furious port (7339adb, bfea995).
+The program looks beside itself, then for the noted folder, then at the place of the older versions, which stays in use without a question. `--move` or Shift at the start moves everything, `--where` lists it. With `--data-dir`, as RecompLauncher starts the game,
+nothing changes. The key of a finished build leaves out the compiler's own folder, so a moved installation needs no new setup. An installation of 1.0.3 is set up again once, as after every update.
+
 **Travel of triggers and pedals.** The car reacts from pressure 22 and has full throttle by 104 of 255; nothing was measured between 80 and 104, the brake in the same way (24 gives 5 %, 32 gives 15 %, 40 gives 25 %, 56 gives 46 %, 64 gives 56 %, 80 gives 75 %). It was measured with recorded pressures from a saved stage in the build of 1.0.2. Up to 1.0.3 more than half of the travel of an analog trigger or pedal
 did nothing. `--controls racing-triggers` and `--controls wheel` now spread the travel over 22 to 104 (`patches/pad-pedal-range.patch`, from my Kaido Battle 2 port). The classic layout keeps its pressures. The controller tests pass in all three
 layouts with and without the range (`ps2padtest`), now also the pedals of a wheel. Nobody has driven with it yet, neither with a real trigger nor with a wheel.

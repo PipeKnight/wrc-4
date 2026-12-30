@@ -349,6 +349,16 @@ class Player(unittest.TestCase):
                 result = subprocess.run([sys.executable, "-I", "-B", ROOT / name, "--help"], capture_output=True, text=True)
                 self.assertEqual(result.returncode, 0, result.stderr)
 
+    def test_a_finished_build_moves_with_its_compiler(self):
+        said = "clang version {}\nTarget: x86_64-w64-windows-gnu\nInstalledDir: {}/bin\nConfiguration file: {}/bin/x86_64-w64-windows-gnu.cfg\n"
+
+        def slot(number, folder):
+            with mock.patch.object(desktop.shutil, "which", return_value=folder + "/bin/clang++"), \
+                    mock.patch.object(desktop.subprocess, "check_output", return_value=said.format(number, folder, folder).replace("\n", "\r\n").encode()):
+                return desktop.slot_for(Path("base"), b"made up")[0]
+        self.assertEqual(slot("23.1.1", "C:/old place"), slot("23.1.1", "D:/new place"))
+        self.assertNotEqual(slot("23.1.1", "C:/old place"), slot("23.1.2", "C:/old place"))
+
     def test_little_memory_means_fewer_compile_jobs(self):
         real = desktop.available_memory, desktop.os.cpu_count
         try:

@@ -383,7 +383,9 @@ def slot_for(base, elf):
         return None, None
     key = hashlib.sha256(elf)
     key.update(backend.revision().encode())
-    key.update(subprocess.check_output([compiler, "--version"], stdin=subprocess.DEVNULL))
+    said = subprocess.check_output([compiler, "--version"], stdin=subprocess.DEVNULL)
+    # without the lines that name the compiler's own folder: moved together with it, a finished build stays valid
+    key.update(b"\n".join(line.strip() for line in said.splitlines() if not line.startswith((b"InstalledDir:", b"Configuration file:"))))
     for name in ("build.py", "disc.py", "desktop.py", "game.py", "linux_tools.py", "vu0.py", "vu1.py"):
         key.update((ROOT / "tools" / name).read_bytes())
     return base / key.hexdigest()[:20], compiler
@@ -549,6 +551,8 @@ def main():
         return
     args.data_dir = args.data_dir.resolve()
     args.setup_dir = (args.setup_dir or args.data_dir / "cache/setup").resolve()
+    if os.name != "nt" and DATA in os.environ and "--data-dir" not in sys.argv:  # on Windows the start program has said it
+        print(f"The game's files are in {args.data_dir}", flush=True)
     with locked(args.setup_dir) as playing:
         if args.direct:
             ready = setup(args)
