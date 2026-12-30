@@ -10,6 +10,9 @@ nothing changes. The key of a finished build leaves out the compiler's own folde
 unseen without them and deletes them, or puts them back. On Windows CMake, Ninja, the downloads and the parts of the compiler for other systems go too. Of a build made under Wine 167 MB of 434 stay. The compiler stays, because the game compiles code that turns up late.
 If the game has to be compiled again, the Windows program says so and downloads about 115 MB.
 
+**Square brackets.** In a data folder such as `New place [2]` the setup could stop with "needs clang++", because CMake reads its own folder as a pattern. It runs from a copy in such a case (from my Rumble Racing port, 56c21ec). The package run on
+Windows sets the finished EXE up in such a folder, with the real build tools, as far as a made-up disc allows.
+
 **Travel of triggers and pedals.** The car reacts from pressure 22 and has full throttle by 104 of 255; nothing was measured between 80 and 104, the brake in the same way (24 gives 5 %, 32 gives 15 %, 40 gives 25 %, 56 gives 46 %, 64 gives 56 %, 80 gives 75 %). It was measured with recorded pressures from a saved stage in the build of 1.0.2. Up to 1.0.3 more than half of the travel of an analog trigger or pedal
 did nothing. `--controls racing-triggers` and `--controls wheel` now spread the travel over 22 to 104 (`patches/pad-pedal-range.patch`, from my Kaido Battle 2 port). The classic layout keeps its pressures. The controller tests pass in all three
 layouts with and without the range (`ps2padtest`), now also the pedals of a wheel. Nobody has driven with it yet, neither with a real trigger nor with a wheel.

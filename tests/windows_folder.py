@@ -232,7 +232,8 @@ def first(temp, other, report, disc, note, usual, built):
     cmake = shutil.which("cmake")
     project = temp / "project"
     project.mkdir()
-    (project / "CMakeLists.txt").write_text("cmake_minimum_required(VERSION 3.20)\nproject(none NONE)\ninclude(CheckCXXCompilerFlag)\n")
+    (project / "CMakeLists.txt").write_text("cmake_minimum_required(VERSION 3.20)\nproject(none NONE)\ninclude(CheckCXXCompilerFlag)\n"
+                                          "file(GLOB known \"${CMAKE_ROOT}/Modules/Compiler/*-DetermineCompiler.cmake\")\nif(NOT known)\nmessage(FATAL_ERROR \"CMake does not find its list of compilers\")\nendif()\n")
     run = Program(program, report)
     run.choose_disc(disc)
     field, buttons, said = run.folder()

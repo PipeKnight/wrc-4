@@ -41,7 +41,11 @@ def main():
     import backend
     import desktop
     assert backend.ROOT == support
-    with tempfile.TemporaryDirectory(prefix="no disc [test] \u0141 \u0418 ", dir=support.parent) as temp:
+    name = "no disc [test] \u0141 \u0418 "
+    if os.name == "nt":  # the longest path of a build that packaging/GameFolder.cs lets a player choose: 110 characters, then 33 for the folders of the build
+        name += "x" * (110 + 33 - len(str(support.parent)) - 1 - len(name) - 8)
+    with tempfile.TemporaryDirectory(prefix=name, dir=support.parent) as temp:
+        print(f"Building in a folder with a path of {len(temp)} characters", flush=True)
         work = Path(temp)
         (work / "game").mkdir()
         program = work / "game/TEST.ELF"

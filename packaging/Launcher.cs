@@ -27,9 +27,6 @@ using System.Windows.Forms;
 class Launcher {
     const string Title = "WRC 4 Recomp", Files = "WRC4Recomp";
 
-    [DllImport("kernel32.dll", CharSet = CharSet.Unicode)]
-    static extern uint GetShortPathName(string path, StringBuilder result, uint size);
-
     [DllImport("kernel32.dll")]
     static extern uint GetConsoleProcessList(uint[] list, uint size);
 
@@ -107,24 +104,19 @@ class Launcher {
         return "This file is not a PlayStation 2 disc image (.iso).";
     }
 
-    // CMake reads its own folder as a pattern, so square brackets in the path break it.
+    // CMake reads its own folder as a pattern, so with square brackets in the path it does not find its list of compilers. The short name of the folder
+    // does not help, because CMake looks the long one up again. So it runs from a copy, without its manual.
     static string CMakeBin(string portable, string tmp) {
-        string root = Path.Combine(portable, "cmake");
+        string root = Path.Combine(portable, "cmake"), copy = Path.Combine(tmp, "cmake");
         if (root.Contains("[")) {
-            var alias = new StringBuilder(32768);
-            uint length = GetShortPathName(root, alias, (uint)alias.Capacity);
-            if (length > 0 && length < alias.Capacity && !alias.ToString().Contains("[")) {
-                root = alias.ToString();
-            } else {
-                string copy = Path.Combine(tmp, "cmake");
-                if (copy.Contains("[")) throw new IOException("CMake needs a temporary folder without square brackets.");
-                foreach (string file in Directory.EnumerateFiles(root, "*", SearchOption.AllDirectories)) {
-                    string target = Path.Combine(copy, file.Substring(root.Length + 1));
-                    Directory.CreateDirectory(Path.GetDirectoryName(target));
-                    File.Copy(file, target);
-                }
-                root = copy;
+            if (copy.Contains("[")) throw new IOException("CMake needs a temporary folder without square brackets.");
+            foreach (string file in Directory.EnumerateFiles(root, "*", SearchOption.AllDirectories)) {
+                string name = file.Substring(root.Length + 1), target = Path.Combine(copy, name);
+                if (Regex.IsMatch(name, @"^(doc|man)\\|\\Help\\") || File.Exists(target)) continue;
+                Directory.CreateDirectory(Path.GetDirectoryName(target));
+                File.Copy(file, target);
             }
+            root = copy;
         }
         return Path.Combine(root, "bin");
     }
