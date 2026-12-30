@@ -37,13 +37,13 @@ the RecompLauncher profile covers.
 The game needs a graphics card with Direct3D 12 or Vulkan (on a Mac: Metal). On Windows, Intel graphics of the 4th Core generation (2013) and older have neither. The game starts there, but the processor has to draw the picture, and that is usually too slow to play.
 
 Start it and choose your disc image. The first start builds the game, which took between 16 and 41 minutes on a test machine with slow cores that was busy with other work. It needs about 280 MB, on Windows
-about 1.2 GB more for the tools. A Linux system without Clang, CMake, Ninja and the SDL2 development files, such as SteamOS, downloads 320 MB
+about 0.4 GB more for the compiler. A Linux system without Clang, CMake, Ninja and the SDL2 development files, such as SteamOS, downloads 320 MB
 of build tools into the data folder; they take 1.5 GB there and change nothing in the system. If the data folder's path has characters such
 as `:` `,` `[` in it, the tools go to `~/.local/share/game-build-tools` instead, because CMake cannot work from such a place. Later starts go straight to the game.
 If something fails, the newest file in the folder `logs` says why.
 
-**The data folder** holds everything of the game: memory card, keys, quick saves, logs, the build tools and the compiled game, about 1.4 GB on Windows.
-Deleting it removes the game. The program says at the start where it is.
+**The data folder** holds everything of the game: memory card, keys, quick saves, logs, the compiler and the compiled game. On Windows it takes about 0.6 GB
+after the setup, which needs 2.5 GB free while it runs. Deleting it removes the game. The program says at the start where it is.
 
 - **Windows, from 1.0.4 on:** the first start asks for the folder, shows the free space of the drive and suggests `WRC4Recomp` beside the program.
   If you have played an older version, its folder stays in use: `%LOCALAPPDATA%\WRC4Recomp`. To move it, hold Shift while you start the program,

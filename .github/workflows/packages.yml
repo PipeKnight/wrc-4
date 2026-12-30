@@ -97,6 +97,13 @@ jobs:
           otool -l "$compiled" | grep -A4 LC_BUILD_VERSION
           test "$(otool -l "$compiled" | awk '/LC_BUILD_VERSION/ {found=1} found && $1 == "minos" {print $2; exit}')" = 15.0
           test "$(plutil -extract LSMinimumSystemVersion raw "$mount/WRC4.app/Contents/Info.plist")" = 15.0
+      - name: Set the finished EXE up with the real build tools, clean up and fetch them again, in a folder with brackets (Windows)
+        if: runner.os == 'Windows'
+        timeout-minutes: 25
+        shell: pwsh
+        run: |
+          python -B tests/windows_first_setup.py local/packages/WRC4-Windows-x64.exe "$env:RUNNER_TEMP\New place [2]"
+          exit $LASTEXITCODE
       - name: Install the player's own build tools (Windows)
         if: runner.os == 'Windows'
         shell: pwsh

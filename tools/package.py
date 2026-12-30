@@ -27,7 +27,7 @@ APP_ID = f"io.github.PipeKnight.{NAME}"
 PROFILE = ROOT / "recomplauncher.json"
 PACKAGING = ROOT / "packaging"
 FOLDERS = ("cmake", "runtime", "recomp", "host", "tests")  # of the runtime
-TOOLS = ("tools/backend.py", "tools/build.py", "tools/desktop.py", "tools/disc.py", "tools/game.py", "tools/linux_tools.py", "tools/linux-sdk.explicit", "tools/together.py", "tools/vu0.py", "tools/vu1.py",
+TOOLS = ("tools/backend.py", "tools/build.py", "tools/desktop.py", "tools/disc.py", "tools/game.py", "tools/linux_tools.py", "tools/linux-sdk.explicit", "tools/tidy.py", "tools/together.py", "tools/vu0.py", "tools/vu1.py", "tools/windows-tools.txt",
          *(f"third_party/gamecontrollerdb/{name}" for name in ("gamecontrollerdb.txt", "LICENSE", "COMMIT")))
 
 
@@ -48,11 +48,25 @@ def portable_installer(source):
     script = (source / "scripts/portable.ps1").read_text(encoding="utf-8-sig")
     script = script[script.index("param("):]
     script = script.replace("$repo = Split-Path -Parent $PSScriptRoot", "$repo = Split-Path -Parent $Dir")
+    # -Play: only what a finished game needs; tools/tidy.py deletes the rest after the setup
+    script = script.replace("param(\n", "param(\n    [switch]$Play,\n", 1)
     script = script[:script.index("    @{ Name = 'mingit'")].rstrip().removesuffix(",") + "\n" + script[script.index(")\n# Space to have free"):]
     script = script[:script.index("    if ($tool.Name -eq 'mingit')")] + script[script.index("    Set-Content -LiteralPath (Marker $tool)"):]
     script = script[:script.index("function Write-EnvFiles")] + script[script.index("function Show-Version"):]
     script = "\n".join(line for line in script.splitlines() if not line.strip().startswith(
         ("Write-EnvFiles", "Show-Version 'bash'", "Show-Version 'busybox'", "Say 'Next:", "Say '  bash ")))
+    script = script.replace("\n# Space to have free", "\nif ($Play) { $tools = @($tools | Where-Object { 'llvm-mingw', 'python' -contains $_.Name }) }\n# Space to have free", 1)
+    # an update brings back CMake and Ninja only and compiles the game anew, which takes less than a first setup
+    script = script.replace("            if ($free -lt $neededBytes) {", "            if (-not ($todo | Where-Object { $_.Name -eq 'llvm-mingw' })) { $neededBytes = 1GB }\n"
+                            "            if ($free -lt $neededBytes) {", 1)
+    for name in ("cmake", "ninja"):
+        script = script.replace(f"    Show-Version '{name}'", f"    if (-not $Play) {{ Show-Version '{name}'", 1)
+    script = "\n".join(line + " }" if line.startswith("    if (-not $Play) { Show-Version") else line for line in script.splitlines())
+    pinned = [line.split("\t")[2] for line in (ROOT / "tools/windows-tools.txt").read_text().splitlines() if line.startswith("tool\t")]
+    if len(pinned) != 3 or not all(digest in script for digest in pinned):
+        raise RuntimeError("The runtime installs other tools than tools/windows-tools.txt lists; make it anew with tools/tidy.py")
+    if script.count("$Play") != 4 or script.count("$neededBytes = 1GB") != 1:
+        raise RuntimeError("The runtime's tool installer has changed")
     if "bypass" in script.lower() or script.count("    @{ Name = '") != 4:
         raise RuntimeError("The runtime's tool installer has changed")
     return script + "\n"

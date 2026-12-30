@@ -25,6 +25,11 @@ class Report {
     [DllImport("kernel32.dll")] static extern IntPtr GetCurrentProcess();
     [DllImport("kernel32.dll", SetLastError = true)] static extern bool DuplicateHandle(IntPtr from, IntPtr handle, IntPtr to, out IntPtr copy, uint access, bool inherit, uint options);
     static void Main(string[] args) {
+        string calls = Environment.GetEnvironmentVariable("CALLS"), tools = Environment.GetEnvironmentVariable("WRC4_TOOLS") ?? "all";
+        if (!String.IsNullOrEmpty(calls)) {
+            File.AppendAllText(calls, "game " + tools + "\\n");
+            Environment.Exit(tools == "tidied" && Environment.GetEnvironmentVariable("READY") != "1" ? 8 : 0);
+        }
         string hold = Environment.GetEnvironmentVariable("HOLD_REPORT");
         if (hold != null) {
             bool second = args.Length == 1 && args[0] == "second", editor = Environment.GetEnvironmentVariable("HOLD_EDITOR") != null;
@@ -79,7 +84,7 @@ def main():
         (temp / "GameFolder.cs").write_bytes((ROOT / "packaging/GameFolder.cs").read_bytes())
         (temp / "Report.cs").write_text(REPORT)
         with zipfile.ZipFile(temp / "support.zip", "w") as archive:
-            archive.writestr("portable.ps1", "param($Dir)\nif ($env:HOLD_INSTALLER) { Set-Content -LiteralPath \"$env:HOLD_INSTALLER.1\" $PID; Start-Sleep 60 }\nexit 0\n")
+            archive.writestr("portable.ps1", "param($Dir, [switch]$Play)\nif ($env:CALLS) { Add-Content -LiteralPath $env:CALLS \"tools $Play\" }\nif ($env:OFFLINE -and -not $Play) { exit 1 }\nif ($env:HOLD_INSTALLER) { Set-Content -LiteralPath \"$env:HOLD_INSTALLER.1\" $PID; Start-Sleep 60 }\nexit 0\n")
         python, launcher = temp / "data/cache/portable/python/python.exe", temp / "launcher.exe"
         python.parent.mkdir(parents=True)
         (temp / "data/cache/portable/cmake/bin").mkdir(parents=True)
@@ -102,6 +107,20 @@ def main():
                 code = subprocess.Popen([str(launcher), "--disc", str(temp / "disc.iso"), "--data-dir", str(temp / "data"), mode], startupinfo=info,
                                         close_fds=not unusable, creationflags=flags, env=dict(os.environ, INPUT_REPORT=str(report))).wait(120)
                 results[name] = report.read_text() if report.is_file() else f"python was not started, exit {code}"
+        # After a finished setup only the tools for playing are looked after. When the game has to be compiled again, all of them come back. If
+        # that fails, the note about the missing ones stays, so that a version which is still finished starts without a connection.
+        tidied, calls = temp / "data/cache/portable/tidied.txt", temp / "calls.txt"
+        for name, more, mode, wanted, stays in (("a finished game", {"READY": "1"}, "--prepare", "tools True, game tidied", True),
+                                                 ("an update", {}, "--prepare", "tools True, game tidied, tools False, game all", False),
+                                                 ("an update without a connection", {"OFFLINE": "1"}, "--prepare", "tools True, game tidied, tools False", True),
+                                                 ("a direct start without a finished game", {}, "--direct", "game tidied", True)):
+            tidied.write_text("test")
+            calls.unlink(missing_ok=True)
+            done = subprocess.run([str(launcher), "--disc", str(temp / "disc.iso"), "--data-dir", str(temp / "data"), mode], stdin=subprocess.DEVNULL, timeout=120,
+                                  stdout=subprocess.PIPE, stderr=subprocess.STDOUT, env=dict(os.environ, CALLS=str(calls), **more))
+            seen = ", ".join(calls.read_text(encoding="utf-8-sig").splitlines()) if calls.is_file() else "nothing was started"
+            right = seen == wanted and tidied.exists() == stays and (b"The build tools could not be installed" in done.stdout) == ("OFFLINE" in more)
+            results[name] = ("usable, " if right else "wrong, ") + seen + f", exit {done.returncode}"
         for name, mode, variable, count in (("the tools are installed", "--prepare", "HOLD_INSTALLER", 1), ("the setup works", "--prepare", "HOLD_REPORT", 2),
                                             ("the game runs", "--direct", "HOLD_REPORT", 2)):
             rest[name] = f"{closed(launcher, temp, mode, variable, count)} of {count} programs left"
