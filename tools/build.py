@@ -46,6 +46,20 @@ def sync(source, target):
             old.unlink()
 
 
+def forget_old_places(build, src):
+    """What an earlier start configured is of no use if CMake then stood in another place. Finished objects stay where that is possible."""
+    cache, ninja = build / "CMakeCache.txt", build / "build.ninja"
+    said = cache.read_text(encoding="utf-8", errors="replace") if cache.exists() else ""
+    if said and f"CMAKE_HOME_DIRECTORY:INTERNAL={src.as_posix()}\n" not in said:
+        shutil.rmtree(build)  # configured for another source directory
+        return
+    used = re.search(r"^CMAKE_COMMAND:INTERNAL=(.+)$", said, re.M)
+    if used and not Path(used[1]).is_file():
+        ninja.unlink(missing_ok=True)  # with square brackets in the path, every start of the Windows program runs a copy of CMake of its own
+    if said and not ninja.exists():
+        cache.unlink()  # also left by a failed compiler check
+
+
 def main():
     p = argparse.ArgumentParser(description=__doc__)
     p.add_argument("--work", type=Path, default=ROOT / "local")
@@ -69,11 +83,7 @@ def main():
                  f"-DCMAKE_CXX_COMPILER={compiler}", f"-DCMAKE_CXX_FLAGS={FLAGS[args.cpu]}",
                  "-DCMAKE_REQUIRE_FIND_PACKAGE_SDL2=ON"]
     make = ["cmake", "--build", build, "-j", args.jobs, "--target"]
-    cache = build / "CMakeCache.txt"
-    if cache.exists() and f"CMAKE_HOME_DIRECTORY:INTERNAL={src.as_posix()}\n" not in cache.read_text():
-        shutil.rmtree(build)  # configured for another source directory
-    if cache.exists() and not (build / "build.ninja").exists():
-        cache.unlink()  # left by a failed compiler check
+    forget_old_places(build, src)
     if not (build / "build.ninja").exists():
         run(*configure, "-DPS2_GENERATED=")
     run(*make, "eerecomp", "vurecomp")

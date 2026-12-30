@@ -74,6 +74,9 @@ def main():
             for where, text in (("its output", done.stdout), ("the newest log", logs[-1].read_text(encoding="utf-8", errors="replace") if logs else "")):
                 if not done.returncode or "The game could not be built" not in text:
                     faults.append(f"{name}: {where} does not say that the game could not be built")
+            # The second start goes on with the build folder of the first. It has to get as far.
+            if "eerecomp: not a little endian ELF32 file" not in done.stdout:
+                faults.append(f"{name}: the setup did not come to the translation of the disc's program")
             # a step that failed counts as well for Ninja, so look for the finished program
             if not list((data / "cache/setup").glob("*/build/eerecomp.exe")):
                 faults.append(f"{name}: the translator was not compiled")

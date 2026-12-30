@@ -13,6 +13,9 @@ If the game has to be compiled again, the Windows program says so and downloads 
 **Square brackets.** In a data folder such as `New place [2]` the setup stopped with "needs clang++" under Wine, because CMake reads its own folder as a pattern. The fault has not been seen on Windows itself. CMake runs from a copy in such a case (from my Rumble Racing port, 56c21ec). The package run on
 Windows sets the finished EXE up in such a folder, with the real build tools, as far as a made-up disc allows.
 
+**An interrupted setup in a folder with square brackets.** That copy of CMake is deleted at the end of every start, but the build folder names it, so the next start stopped with "cmake ended with code 1" and never went on. Seen on GitHub's Windows in
+the log of a test that passed. `tools/build.py` configures anew when the CMake of the last time is gone, and `tests/windows_first_setup.py` now asks the second start to get as far as the first.
+
 **Travel of triggers and pedals.** The car reacts from pressure 22 and has full throttle by 104 of 255; nothing was measured between 80 and 104, the brake in the same way (24 gives 5 %, 32 gives 15 %, 40 gives 25 %, 56 gives 46 %, 64 gives 56 %, 80 gives 75 %). It was measured with recorded pressures from a saved stage in the build of 1.0.2. Up to 1.0.3 more than half of the travel of an analog trigger or pedal
 did nothing. `--controls racing-triggers` and `--controls wheel` now spread the travel over 22 to 104 (`patches/pad-pedal-range.patch`, from my Kaido Battle 2 port). The classic layout keeps its pressures. The controller tests pass in all three
 layouts with and without the range (`ps2padtest`), now also the pedals of a wheel. Nobody has driven with it yet, neither with a real trigger nor with a wheel.

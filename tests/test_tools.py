@@ -457,6 +457,25 @@ class Player(unittest.TestCase):
         self.assertEqual(slot("23.1.1", "C:/old place"), slot("23.1.1", "D:/new place"))
         self.assertNotEqual(slot("23.1.1", "C:/old place"), slot("23.1.2", "C:/old place"))
 
+    def test_an_interrupted_build_goes_on_when_its_cmake_is_gone(self):
+        import build
+        with tempfile.TemporaryDirectory(prefix="build [2] ") as temp:
+            folder, src, cmake = Path(temp) / "build", Path(temp) / "src", Path(temp) / "cmake.exe"
+
+            def configured(source=src):
+                folder.mkdir(exist_ok=True)
+                (folder / "CMakeCache.txt").write_text(f"CMAKE_COMMAND:INTERNAL={cmake.as_posix()}\nCMAKE_HOME_DIRECTORY:INTERNAL={source.as_posix()}\n")
+                for name in ("build.ninja", "a.obj"):
+                    (folder / name).write_text("")
+                build.forget_old_places(folder, src)
+                return sorted(f.name for f in folder.iterdir()) if folder.exists() else None
+            cmake.write_text("")
+            self.assertEqual(configured(), ["CMakeCache.txt", "a.obj", "build.ninja"])
+            self.assertIsNone(configured(Path(temp) / "another"))
+            cmake.unlink()
+            self.assertEqual(configured(), ["a.obj"])
+            build.forget_old_places(folder, src)  # nothing configured yet
+
     def test_little_memory_means_fewer_compile_jobs(self):
         real = desktop.available_memory, desktop.os.cpu_count
         try:
