@@ -11,6 +11,8 @@ WRC II Extreme port (e15b7bb) finds the same modules here.
 
 **Progress.** The translation of the unpacked game was meant to be counted since the first version, but the setup looked one folder too high and stayed silent, 280 seconds on the test machine. Now the setup counts its files, the steps of the translator and the runner, the pictures of the unseen race and the seconds of the graphics card, and speaks up after five seconds at the latest when something has moved (after my Enthusia and Bomberman Kart ports).
 
+**Letters in the folder's name.** On Windows, Python read the output of the translator in the old code page, and the translator writes in UTF-8. So some letters in the path of the data folder, such as a user's name, stopped the setup: every letter that the code page lacks, and some that it has. Now every part of the setup uses UTF-8 (from my Rumble Racing port, 0f781df, where GitHub's Windows showed the fault and the cure). The package check uses a folder with Ł and И.
+
 **Everything ends together.** `tools/together.py` is the one of my first WRC port (e7a758f): it ends the whole tree of programs, also compilers that Ninja put into groups of their own. On Windows the EXE ties what it starts to itself (after my Battle Gear 3 port,
 cef1aaa); `tests/windows_launcher.py` checks that and the input that it hands on. When the setup or the game ends by itself, the EXE lets go of the rest first (after my R: Racing Evolution port, be22391): an editor that the player opened with `keys.ini` from the F1 menu
 belongs to the same group and would be closed with unsaved text. The setup's own group could do the same when the game was played right after the setup; up to 1.0.2 it still can, and `let_go()` (Battle Gear 3 port, 2947634) prevents it.

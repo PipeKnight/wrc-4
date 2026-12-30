@@ -41,13 +41,13 @@ def main():
     import backend
     import desktop
     assert backend.ROOT == support
-    with tempfile.TemporaryDirectory(prefix="no disc [test] ", dir=support.parent) as temp:
+    with tempfile.TemporaryDirectory(prefix="no disc [test] \u0141 \u0418 ", dir=support.parent) as temp:
         work = Path(temp)
         (work / "game").mkdir()
         program = work / "game/TEST.ELF"
         program.write_bytes(fixture())
         (work / "game/disc.json").write_text('{"program": "TEST.ELF"}')
-        subprocess.run([sys.executable, "-I", "-B", support / "tools/build.py", "--work", work, "--downloads", support.parent / "downloads",
+        subprocess.run([sys.executable, "-I", "-X", "utf8", "-B", support / "tools/build.py", "--work", work, "--downloads", support.parent / "downloads",
                         "--jobs", str(args.jobs), "--cpu", "auto"], check=True)
         compiler = shutil.which(os.environ.get("CXX", "clang++"))
         env = desktop.environment(work, compiler, "software")

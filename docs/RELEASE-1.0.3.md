@@ -4,6 +4,7 @@ This version stutters less on the first drives, and the setup shows how far it i
 - **Fewer stutters on the first drives.** The setup now compiles the programs of the vector unit that the game carries, not only those of the one race it plays unseen. Before, the others were compiled while you drove, which was hard on slow processors. The setup takes some minutes longer for it.
 - **The setup keeps talking.** It counts the files of the translation, the steps of the compiler, the pictures of the unseen race and the seconds of the graphics card. Before, one line could stand still for minutes.
 - **A second start says what is wrong.** While the game runs, another start ends at once with "The game is already running". Before, it waited without a word until the game was closed.
+- **Windows: folders with letters of other languages.** The setup stopped when the path of its folder had letters that the old code page of your Windows cannot take, for example Ł, or in some cases a name such as Иван. It works now.
 - **A closed setup is closed.** On Linux and macOS some compilers could go on after the setup was ended.
 - **Windows: nothing goes on unseen.** When only the program itself is ended, for example in the Task Manager, the setup or the game behind it now ends too. A save that the game is writing at that moment can be lost.
 - **Windows: your editor stays open.** An editor that you opened with the key file from the F1 menu could be closed together with the game, with unsaved text, when the game was started right after its setup in one go.

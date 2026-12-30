@@ -252,7 +252,8 @@ class Launcher {
             path.Add(Environment.SystemDirectory);
             Environment.SetEnvironmentVariable("PATH", String.Join(";", path));
             Environment.SetEnvironmentVariable("CXX", "clang++");
-            args.InsertRange(0, new[] {"-I", "-B", Path.Combine(tmp, @"tools\desktop.py")});
+            // UTF-8 for all that Python reads and prints. In the old code page of Windows some letters of a folder's name stop the setup.
+            args.InsertRange(0, new[] {"-I", "-X", "utf8", "-B", Path.Combine(tmp, @"tools\desktop.py")});
             int code = Run(python, args, quiet);
             EndTogether(false);  // the player's editor with keys.ini, opened from the game, belongs to the job too: it stays open. From my R: Racing Evolution port (be22391)
             if (code == 3 && interactive) MessageBox.Show("The game is already running. Close it before you start it again.", Title);

@@ -367,7 +367,7 @@ def follow(lines, start, share):
 
 
 def compile_runner(args, slot, base, start, share):
-    with together.started([sys.executable, "-I", "-B", ROOT / "tools/build.py", "--work", slot, "--downloads", base / "downloads", "--jobs", str(args.jobs),
+    with together.started([sys.executable, "-I", "-X", "utf8", "-B", ROOT / "tools/build.py", "--work", slot, "--downloads", base / "downloads", "--jobs", str(args.jobs),
                            "--cpu", args.cpu], stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, encoding="utf-8", errors="replace") as build:
         follow(build.stdout, start, share)
         build.wait()  # its output ends a moment before it does; leaving the block then would end it by force
