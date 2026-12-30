@@ -18,6 +18,9 @@ class GameFolder {
     readonly string[] marks;
     long size;  // of the files to be moved, once it is known
 
+    // What the window for moving says about the compiled game. A game that may need a new setup in the new place says so here.
+    public string AfterMove = "The compiled game moves along; after an update it is set up again at the next start, as always.";
+
     // name: of the folder. needed: free space for a setup. kept: what stays afterwards. marks: files and folders that only this game has in it.
     public GameFolder(string title, string name, long needed, long kept, params string[] marks) {
         this.needed = needed;
@@ -133,7 +136,7 @@ class GameFolder {
     }
 
     // Beside the program, unless that is no place to stay: a ZIP opened in the Explorer runs from the temporary files, and OneDrive would upload it all.
-    string Suggested() {
+    public string Suggested() {
         bool stays = !Within(program, Path.GetTempPath());
         foreach (string variable in new[] {"OneDrive", "OneDriveConsumer", "OneDriveCommercial"}) {
             string cloud = Environment.GetEnvironmentVariable(variable);
@@ -183,7 +186,7 @@ class GameFolder {
                   " free. Memory card, keys, quick saves and logs go into the same folder. Deleting it removes the game." +
                   (noted != null ? "\r\nThe folder used so far is not there: " + noted : "")
                 : "The game's files are in " + from + "\r\nWhere should they go?\r\n\r\nMemory card, keys, quick saves and logs are copied and compared first. " +
-                  "Only then the old folder is deleted. The compiled game moves along; after an update it is set up again at the next start, as always."};
+                  "Only then the old folder is deleted. " + AfterMove};
             var place = new TextBox {Left = 14, Top = 124, Width = 440, Name = "place"};
             var browse = new Button {Left = 462, Top = 122, Width = 84, Height = 25, Text = "Browse..."};
             var state = new Label {Left = 14, Top = 154, Width = 532, Height = 46, UseMnemonic = false};
