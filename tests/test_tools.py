@@ -7,6 +7,7 @@ import json
 import os
 from pathlib import Path
 import re
+import shutil
 import struct
 import subprocess
 import sys
@@ -457,24 +458,33 @@ class Player(unittest.TestCase):
         self.assertEqual(slot("23.1.1", "C:/old place"), slot("23.1.1", "D:/new place"))
         self.assertNotEqual(slot("23.1.1", "C:/old place"), slot("23.1.2", "C:/old place"))
 
-    def test_an_interrupted_build_goes_on_when_its_cmake_is_gone(self):
+    def test_an_interrupted_build_goes_on_with_another_cmake(self):
         import build
         with tempfile.TemporaryDirectory(prefix="build [2] ") as temp:
-            folder, src, cmake = Path(temp) / "build", Path(temp) / "src", Path(temp) / "cmake.exe"
+            temp = Path(temp).resolve()
+            folder, source, old, now = temp / "build", temp / "src", temp / "old/cmake", temp / "now/cmake"
+            for file in (old, now):
+                file.parent.mkdir()
+                file.write_text("")
 
-            def configured(source=src):
-                folder.mkdir(exist_ok=True)
-                (folder / "CMakeCache.txt").write_text(f"CMAKE_COMMAND:INTERNAL={cmake.as_posix()}\nCMAKE_HOME_DIRECTORY:INTERNAL={source.as_posix()}\n")
-                for name in ("build.ninja", "a.obj"):
-                    (folder / name).write_text("")
-                build.forget_old_places(folder, src)
+            def left(used, made_from=source, names=("CMakeCache.txt", "a.obj", "build.ninja")):
+                shutil.rmtree(folder, ignore_errors=True)
+                folder.mkdir()
+                for name in names:
+                    (folder / name).write_text(f"CMAKE_COMMAND:INTERNAL={used.as_posix()}\nCMAKE_HOME_DIRECTORY:INTERNAL={made_from.as_posix()}\n")
+                with mock.patch.object(build.shutil, "which", return_value=str(now)):
+                    build.forget_old_places(folder, source)
                 return sorted(f.name for f in folder.iterdir()) if folder.exists() else None
-            cmake.write_text("")
-            self.assertEqual(configured(), ["CMakeCache.txt", "a.obj", "build.ninja"])
-            self.assertIsNone(configured(Path(temp) / "another"))
-            cmake.unlink()
-            self.assertEqual(configured(), ["a.obj"])
-            build.forget_old_places(folder, src)  # nothing configured yet
+            whole = ["CMakeCache.txt", "a.obj", "build.ninja"]
+            self.assertEqual(left(now), whole)
+            self.assertEqual(left(now.parent / "../now/cmake"), whole)  # another name for the same file
+            self.assertEqual(left(old), ["a.obj"])  # still there, but not the one that runs now
+            old.unlink()
+            self.assertEqual(left(old), ["a.obj"])
+            self.assertEqual(left(now, names=whole[:2]), ["a.obj"])  # a compiler check that failed
+            self.assertEqual(left(now, names=whole[1:]), ["a.obj", "build.ninja"])
+            self.assertIsNone(left(now, temp / "another"))
+            build.forget_old_places(folder, source)  # nothing there yet
 
     def test_little_memory_means_fewer_compile_jobs(self):
         real = desktop.available_memory, desktop.os.cpu_count

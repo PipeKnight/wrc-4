@@ -46,17 +46,23 @@ def sync(source, target):
             old.unlink()
 
 
-def forget_old_places(build, src):
-    """What an earlier start configured is of no use if CMake then stood in another place. Finished objects stay where that is possible."""
+def forget_old_places(build, source):
+    """Go on with a build folder only if it was made from the same sources by the CMake that runs now, because its files name both. The CMake can be another
+    one: with square brackets in the path every start of the Windows program runs a copy of its own, and a package manager moves CMake with every version.
+    Finished objects stay where that is possible. (From my Rumble Racing port, 559d0dd.)"""
     cache, ninja = build / "CMakeCache.txt", build / "build.ninja"
-    said = cache.read_text(encoding="utf-8", errors="replace") if cache.exists() else ""
-    if said and f"CMAKE_HOME_DIRECTORY:INTERNAL={src.as_posix()}\n" not in said:
-        shutil.rmtree(build)  # configured for another source directory
+    said = cache.read_text(encoding="utf-8", errors="replace") if cache.is_file() else ""
+    if said and f"CMAKE_HOME_DIRECTORY:INTERNAL={source.as_posix()}\n" not in said:
+        shutil.rmtree(build)  # made from other sources: CMake refuses to go on with it
         return
-    used = re.search(r"^CMAKE_COMMAND:INTERNAL=(.+)$", said, re.M)
-    if used and not Path(used[1]).is_file():
-        ninja.unlink(missing_ok=True)  # with square brackets in the path, every start of the Windows program runs a copy of CMake of its own
-    if said and not ninja.exists():
+    used, now = re.search(r"^CMAKE_COMMAND:INTERNAL=(.+)$", said, re.M), shutil.which("cmake")
+    try:
+        same = not used or not now or os.path.samefile(used[1], now)
+    except OSError:
+        same = False  # it is gone
+    if not same:  # also if it is still there: the copy of a start that was closed by force may lack files by now
+        ninja.unlink(missing_ok=True)
+    if said and not ninja.is_file():
         cache.unlink()  # also left by a failed compiler check
 
 
@@ -65,6 +71,7 @@ def main():
     p.add_argument("--work", type=Path, default=ROOT / "local")
     p.add_argument("--downloads", type=Path, default=ROOT / "local/downloads")
     p.add_argument("--jobs", type=int, default=6)
+    p.add_argument("--tools-only", action="store_true", help="stop after the translator; for tests/windows_first_setup.py")
     p.add_argument("--cpu", choices=[*FLAGS, "auto"], default="sse2",
                    help="instructions the runner may use; auto takes the best this computer has")
     args = p.parse_args()
@@ -87,6 +94,8 @@ def main():
     if not (build / "build.ninja").exists():
         run(*configure, "-DPS2_GENERATED=")
     run(*make, "eerecomp", "vurecomp")
+    if args.tools_only:
+        return
     info = json.loads((game / "disc.json").read_text())
     stage = work / "generated.new"
     shutil.rmtree(stage, ignore_errors=True)

@@ -14,7 +14,8 @@ If the game has to be compiled again, the Windows program says so and downloads 
 Windows sets the finished EXE up in such a folder, with the real build tools, as far as a made-up disc allows.
 
 **An interrupted setup in a folder with square brackets.** That copy of CMake is deleted at the end of every start, but the build folder names it, so the next start stopped with "cmake ended with code 1" and never went on. Seen on GitHub's Windows in
-the log of a test that passed. `tools/build.py` configures anew when the CMake of the last time is gone, and `tests/windows_first_setup.py` now asks the second start to get as far as the first.
+the log of a test that passed. `tools/build.py` configures anew when another CMake runs than the last time, also if the old copy is still there but no longer whole (the common form, from my Rumble Racing port, 559d0dd). `tests/windows_first_setup.py`
+asks the second start to get as far as the first, and breaks a build off twice.
 
 **Checked with the finished Windows program and the real disc, under Wine,** in a folder with square brackets and letters of other alphabets (files of 83fc2b6): a whole setup (4,579 s on a busy machine), the clean-up (tools 920 to 375 MB,
 the compiled game 160 MB, everything 534 MB), a second setup with nothing to do, two moves with the same memory card, keys and quick save, and starts before and after them without building or translating anything. The tools lay ready there, because
