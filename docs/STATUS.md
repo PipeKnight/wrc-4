@@ -60,6 +60,9 @@ the data is copied as before. `ps2frameplacetest` tries that memory in the packa
 **Compilers after the end, Linux and macOS.** The compilers that translate code while the game plays went on after the game was closed or had crashed, and slowed the computer until they were done. Now they end with it (`exit-compilers`, from ps2-native-recomp ad607f9 and 1c886f8). Seen in my WRC 3 port, with the same sources of this part, with software Vulkan: closed while it compiled, three compilers were left before and none now, and the game was gone 0.2 s after its last line; killed, two before and none now.
 `ps2exitcompilerstest` runs in the package check. Not tested: a real crash; macOS only by that test.
 
+**The vector unit's reciprocal agrees with its divide** (`reciprocal-as-divide`, from my port of WRC: Rally Evolved, where parts of the road went dark for single pictures). This game uses both instructions too, but in 30 seconds of Greece, every picture, I saw
+no such shape before the patch either. `ps2reciprocaltest` compares four million numbers in the package check.
+
 ## 2026-12-31 · Version 1.0.3, published
 
 1.0.3 is out since 31 December 2026, built from `f81a138`. The published files were downloaded again and are the checked ones, byte for byte. What was checked is below.
