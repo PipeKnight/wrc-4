@@ -176,6 +176,17 @@ def windows(stage, app, output):
     return [program, bundle]
 
 
+def tree(folder):
+    """Every file below FOLDER with its hash and whether it can be started, and where its links lead."""
+    return {f.relative_to(folder).as_posix(): os.readlink(f) if f.is_symlink() else (digest(f), os.access(f, os.X_OK)) for f in folder.rglob("*") if f.is_symlink() or f.is_file()}
+
+
+def different(one, two):
+    """The files and links that are not the same in both folders, or only in one."""
+    one, two = tree(one), tree(two)
+    return sorted(name for name in one.keys() | two.keys() if one.get(name) != two.get(name))
+
+
 def linux(stage, app, output, cache):
     (app / "AppRun").write_bytes(text(PACKAGING / "AppRun"))
     (app / "AppRun").chmod(0o755)
@@ -189,11 +200,11 @@ def linux(stage, app, output, cache):
     (app / ".DirIcon").symlink_to(f"{PROJECT}.png")
     (app / "usr/share/metainfo").mkdir(parents=True)
     (app / f"usr/share/metainfo/{APP_ID}.appdata.xml").write_bytes(stamped("appdata.xml"))
-    source = "https://github.com/AppImage/"
-    tool = backend.fetch(cache, "appimagetool", source + "appimagetool/releases/download/continuous/appimagetool-x86_64.AppImage",
-                         "e8c1169c4af66c3184d7ee110713d4be04befe671fa358e2c1591ee840553b03")
-    runtime = backend.fetch(cache, "runtime-x86_64", source + "type2-runtime/releases/download/continuous/runtime-x86_64",
-                            "617aa77314d57c8b8e4fae9c3f0b35af7b30d5529cb69e98f64f92510ed98a46")
+    source = "https://github.com/AppImage/"  # releases with a number: the files of "continuous" are replaced now and then, and then the hashes no longer fit
+    tool = backend.fetch(cache, "appimagetool-1.9.1", source + "appimagetool/releases/download/1.9.1/appimagetool-x86_64.AppImage",
+                         "ed4ce84f0d9caff66f50bcca6ff6f35aae54ce8135408b3fa33abfc3cb384eb0")
+    runtime = backend.fetch(cache, "runtime-20251108-x86_64", source + "type2-runtime/releases/download/20251108/runtime-x86_64",
+                            "2fca8b443c92510f1483a883f60061ad09b46b978b2631c807cd873a47ec260d")
     tool.chmod(0o755)
     os.environ.update(ARCH="x86_64", APPIMAGE_EXTRACT_AND_RUN="1")
     image, bundle = output / f"{NAME}-Linux-x64.AppImage", output / f"{NAME}-Linux-x64.tar.gz"
@@ -202,7 +213,16 @@ def linux(stage, app, output, cache):
         archive.add(app, arcname=NAME)
     run("tar", "-xzf", bundle, "-C", stage)
     smoke(stage / NAME / "AppRun", stage)
-    smoke(image, stage)
+    smoke(image, stage)  # unpacked to a temporary folder, as on a system without FUSE
+    del os.environ["APPIMAGE_EXTRACT_AND_RUN"]
+    subprocess.run([image.resolve(), "--appimage-extract"], cwd=stage, check=True, stdout=subprocess.DEVNULL)
+    if other := different(stage / "squashfs-root", app):
+        raise RuntimeError(f"{image.name} holds other files than it was made from: {', '.join(other[:9])}")
+    if os.access("/dev/fuse", os.R_OK | os.W_OK) and (shutil.which("fusermount3") or shutil.which("fusermount")):
+        smoke(image, stage)  # mounted, as on most players' systems
+        print(f"{image.name}: also starts mounted", flush=True)
+    else:
+        print(f"{image.name}: NOT tried mounted, this system has no FUSE", flush=True)
     return [image, bundle]
 
 

@@ -382,6 +382,8 @@ def clean(args, slot, command, compiler):
     if note.exists():
         return
     print("Deleting what only the setup needed", flush=True)
+    for old in slot.glob("tmp????????"):  # an earlier clean-up was ended by force; whoever comes here holds the lock, so nobody uses them
+        shutil.rmtree(old, ignore_errors=True)
     gone = tidy.build_files(slot, backend.revision(), lambda: starts(slot, command, compiler))
     if not gone:
         print("The files of the build stay, because the game did not start without them", flush=True)

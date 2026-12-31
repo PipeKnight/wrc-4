@@ -430,6 +430,27 @@ class Player(unittest.TestCase):
             self.assertEqual(left, {"llvm-mingw/python/a.py", "cmake/bin/cmake.exe", "cmake/share/a.txt", "ninja/ninja.exe"})
             self.assertTrue((root / "downloads/a.zip").exists() and (root / "portable/cmake/share/mine.txt").exists() and not (root / "portable/tidied.txt").exists())
 
+    def test_a_package_is_compared_with_what_it_was_made_from(self):
+        import package
+        with tempfile.TemporaryDirectory() as temp:
+            one, two = Path(temp) / "one", Path(temp) / "two"
+            for folder in (one, two):
+                (folder / "usr/share").mkdir(parents=True)
+                for name in ("AppRun", "usr/share/a.txt", "usr/share/b.txt"):
+                    (folder / name).write_text(name)
+                if os.name != "nt":  # Windows asks for a special right to make a link
+                    (folder / "link").symlink_to("usr/share/a.txt")
+            self.assertEqual(package.different(one, two), [])
+            (one / "usr/share/b.txt").write_text("other")
+            (two / "usr/more").write_text("")
+            expected = ["usr/more", "usr/share/b.txt"]
+            if os.name != "nt":
+                (one / "link").unlink()
+                (one / "link").write_text("AppRun")  # a file in the place of a link
+                (two / "AppRun").chmod(0o755)
+                expected = ["AppRun", "link", *expected]
+            self.assertEqual(package.different(one, two), expected)
+
     def test_a_finished_setup_is_cleaned_once_and_asks_for_the_tools_only_to_compile(self):
         """setup() with a made-up build: ready at once, cleaned once, a deleted copy of a raw image made again, and only a changed game needs the tools."""
         with tempfile.TemporaryDirectory() as temp, contextlib.redirect_stdout(io.StringIO()) as said:
@@ -439,6 +460,8 @@ class Player(unittest.TestCase):
             (slot / "build").mkdir(parents=True)
             (slot / desktop.RUNNER).write_text("game")
             (slot / "build/build.ninja").write_text("old")
+            (slot / "tmplz5xp7ww").mkdir()  # of a clean-up that was ended by force
+            (slot / "tmplz5xp7ww/misses.txt").write_text("")
             (slot / "ready.json").write_text(json.dumps({desktop.RUNNER: desktop.digest(slot / desktop.RUNNER)}))
             args = argparse.Namespace(disc=temp / "disc.bin", data_dir=temp, setup_dir=temp / "setup", direct=False, jobs=1, cpu="auto", api="software")
             with mock.patch.object(desktop, "slot_for", lambda *a: (slot, sys.executable)), mock.patch.object(desktop.linux_tools, "use", lambda *a: None), mock.patch.object(desktop, "starts", return_value=True) as starts, \
@@ -446,6 +469,7 @@ class Player(unittest.TestCase):
                 image = desktop.setup(args)[2]
                 self.assertEqual(image.read_bytes(), b"".join(sectors()))
                 self.assertFalse((slot / "build/build.ninja").exists())
+                self.assertEqual(list(slot.glob("tmp*")), [])
                 desktop.setup(args)
                 self.assertEqual(starts.call_count, 1)
                 image.unlink()

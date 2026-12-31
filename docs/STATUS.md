@@ -29,6 +29,9 @@ layouts with and without the range (`ps2padtest`), now also the pedals of a whee
 which RecompLauncher sends with a report. `tools/failure.py` and `tests/test_failure.py` are those of my Rumble Racing port (0406719), with the idea and the error codes of Windows from my WRC: Rally Evolved. A runner that is gone or may not start now ends the setup; before,
 a virus scanner that removed it went unnoticed until later. GitHub's Windows runs the finished EXE into a build that fails and into tools that cannot be installed. The codes of Windows for blocked programs are only simulated; nobody has tried a real virus scanner.
 
+**The packages.** The tools that make the AppImage come from releases that stay as they are; the files used before are replaced now and then, and then no package can be made. The finished AppImage has to hold exactly the files it was made from (both from my Rumble Racing port, 6940504).
+A clean-up that was ended by force no longer leaves a temporary folder behind (from my WRC II Extreme port, 96eb32c).
+
 **A disc image that was cut off is refused.** The setup compares the image with the end of the last file on the disc and names the file and both sizes. Before, such a copy started and the game waited for ever at the first file behind its end. The check is that of my Kaido Racer port;
 empty sectors missing at the end of a copy are no fault.
 
