@@ -143,7 +143,7 @@ jobs:
 
   # Collects the files of a release and signs where they come from. It creates no release: that is done by hand from its result.
   release:
-    if: inputs.version != '' && github.ref == 'refs/heads/main'
+    if: inputs.version != '' && (github.ref == 'refs/heads/main' || github.ref == format('refs/heads/release-{0}', inputs.version))
     needs: compare
     runs-on: ubuntu-24.04
     timeout-minutes: 10
