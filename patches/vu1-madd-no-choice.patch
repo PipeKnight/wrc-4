@@ -1,0 +1,80 @@
+The exact sums of the vector unit without a choice for each number
+
+vu1-exact-madd.patch cuts both numbers of a MADD or MSUB as the console's adder does: it adds half a power of two and takes it away again, and
+then chose, number by number, between the result and the uncut one. On small processor cores that choice (VBLENDVPS) is slow. Now what is added
+is zero wherever nothing has to be cut, so there is nothing left to choose. vguard in vu1-add-immediate-guard.patch worked out the
+same thing for the sums with the I register and shares the function. The bits stay the same; on an Intel efficiency core one MADD takes
+8.0 instead of 12.9 cycles of the clock counter. The vector programs must be compiled again. Needs vu1-exact-madd.patch and
+vu1-processor-cleanup.patch. Tests: ps2vusumtest, ps2vucleanuptest.
+
+By PipeKnight, from my port of the first WRC. No game code is in this patch.
+
+diff --git a/recomp/vurecomp_gen.cpp b/recomp/vurecomp_gen.cpp
+index 1ca812c..e9e3dde 100644
+--- a/recomp/vurecomp_gen.cpp
++++ b/recomp/vurecomp_gen.cpp
+@@ -1425,7 +1425,8 @@ namespace ps2::vurecomp {
+ // 23: adds, subtracts and multiplies round toward zero as the console does (#128).
+ // 25: DIV inside a body that rounds toward zero is the processor's single-precision divide in line (vdivz), exact as vu::div.
+ // 26h: results come finished out of the arithmetic (rounding toward zero with flush to zero): no clean-up after it.
+-const char *const kGeneratorVersion = "vurecomp 26h madd";
++// 26i: the exact sums without a choice (vcut).
++const char *const kGeneratorVersion = "vurecomp 26i madd";
+ 
+ // The key a program is built and found under, worked out from its code: VU0 keeps program_key (the address counts), VU1 has program_key_moved
+ // (the same code at any address is one program). A recording of the old kind (VU1, its name holds a key that counted the address) is a
+diff --git a/runtime/include/ps2/vu_ops.hpp b/runtime/include/ps2/vu_ops.hpp
+index 0b625bd..48c3173 100644
+--- a/runtime/include/ps2/vu_ops.hpp
++++ b/runtime/include/ps2/vu_ops.hpp
+@@ -1419,12 +1419,17 @@ inline void efu(Vu0Regs &r, unsigned index, unsigned fs, unsigned fsf) {
+ // Used for sums with the I register: programs add 2^23 to get a colour as an integer in the low bits, and without this a colour a
+ // little below zero (-0.3) became 255 instead of 0. It needs the body's rounding toward zero: for x below c, half of i's power of
+ // two, the last place of x + c is i's guard place, so adding and subtracting c cuts x there.
+-PS2_VU_INLINE v4u vguard(v4u x, v4u i) {
+-    const v4u c = (i & 0x7F800000u) - 0x00800000u;
++// c is taken as zero where |x| is not below it: adding and subtracting a zero leaves x as it is, so nothing has to be chosen afterwards.
++// Whole numbers compare like the floats here (neither has a sign), and a c below zero, for a zero i, is below every |x|. The sign of x
++// goes back in at the end, which also keeps that of a zero.
++PS2_VU_INLINE v4u vcut(v4u x, v4u i) {
++    typedef std::int32_t s32x4 __attribute__((vector_size(16)));
++    const s32x4 c = (s32x4)((i & 0x7F800000u) - 0x00800000u);
+     const v4u m = x & 0x7FFFFFFFu;
+-    const v4u t = (v4u)(((v4f)m + (v4f)c) - (v4f)c);
+-    return vsel(x, t | (x & 0x80000000u), (v4u)((v4f)m < (v4f)c));
++    const v4u k = (v4u)c & (v4u)(c > (s32x4)m);
++    return (v4u)(((v4f)m + (v4f)k) - (v4f)k) | (x & 0x80000000u);
+ }
++PS2_VU_INLINE v4u vguard(v4u x, v4u i) { return vcut(x, i); }
+ 
+ inline constexpr std::uint32_t kNoHop = 0xFFFFFFFFu;
+ // The operands of a program that cleans every result at once (vurecomp_gen.cpp, `worth`), with or without SSE4.1.
+@@ -1501,13 +1506,9 @@ PS2_VU_INLINE v4u vmuld(v4u a, v4u b) { return vopaque(vresult((v4f)a * (v4f)b))
+ // The console's adder keeps one bit behind the last place of the larger number and drops the rest of the smaller one. vkeep gives what
+ // it keeps of x beside y. c is half of y's power of two. While |x| is below c, the last place of |x| + c is that extra bit, so adding
+ // and subtracting c drops what is behind it. From c on x has nothing behind it, and that includes every x that is the larger number.
+-// The saturating subtraction makes c zero for a zero y. Both numbers go through it, which saves the wait for a comparison of the two.
++// Both numbers go through it, which saves the wait for a comparison of the two. See vcut.
+ // Needs the body's rounding.
+-PS2_VU_INLINE v4u vkeep(v4u x, v4u y) {
+-    const v4u c = vopaque(__builtin_elementwise_sub_sat(y & 0x7F800000u, vsplat(0x00800000u)));
+-    const v4u k = vsel(c, x, vsplat(0x80000000u));
+-    return vsel(x, (v4u)(((v4f)x + (v4f)k) - (v4f)k), (v4u)(__builtin_elementwise_abs((v4f)x) < __builtin_elementwise_abs((v4f)k)));
+-}
++PS2_VU_INLINE v4u vkeep(v4u x, v4u y) { return vcut(x, y); }
+ PS2_VU_INLINE v4u vsumd(v4u x, v4u y) { return vopaque(vresult((v4f)vkeep(x, y) + (v4f)vkeep(y, x))); }
+ PS2_VU_INLINE v4u vdiffd(v4u x, v4u y) { return vsumd(x, y ^ 0x80000000u); }
+ PS2_VU_INLINE v4u vmaddd(v4u acc, v4u a, v4u b) { return vsumd(acc, vresult((v4f)a * (v4f)b)); }
+@@ -1606,11 +1607,7 @@ PS2_VU_INLINE v4u vsubd(v4u a, v4u b) { return vsubn(a, b); }
+ PS2_VU_INLINE v4u vmuld(v4u a, v4u b) { return vmuln(a, b); }
+ #if defined(FE_TOWARDZERO) && defined(FE_TONEAREST) && (defined(__SSE2__) || defined(__aarch64__))
+ // As above, with the operands already cleaned of denormals and the sum cleaned here. Needs the body's rounding too.
+-PS2_VU_INLINE v4u vkeep(v4u x, v4u y) {
+-    const v4u c = vopaque(__builtin_elementwise_sub_sat(y & 0x7F800000u, vsplat(0x00800000u)));
+-    const v4u k = vsel(c, x, vsplat(0x80000000u));
+-    return vsel(x, (v4u)(((v4f)x + (v4f)k) - (v4f)k), (v4u)(__builtin_elementwise_abs((v4f)x) < __builtin_elementwise_abs((v4f)k)));
+-}
++PS2_VU_INLINE v4u vkeep(v4u x, v4u y) { return vcut(x, y); }
+ PS2_VU_INLINE v4u vsumd(v4u x, v4u y) { return vfix(vopaque((v4u)((v4f)vkeep(x, y) + (v4f)vkeep(y, x)))); }
+ #else
+ PS2_VU_INLINE v4u vsumd(v4u x, v4u y) { return vfix(v4u{fp::add(x[0], y[0]), fp::add(x[1], y[1]), fp::add(x[2], y[2]), fp::add(x[3], y[3])}); }

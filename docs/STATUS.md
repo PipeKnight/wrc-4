@@ -41,6 +41,22 @@ empty sectors missing at the end of a copy are no fault.
 **A picture's data is written straight into memory that the graphics card fetches it from** (`frame-in-place`, from my WRC II Extreme port, 7273f17) instead of being copied there. `PS2_GPU_FRAME_IN_PLACE=0` turns it off; without such memory
 the data is copied as before. `ps2frameplacetest` tries that memory in the package run on every system.
 
+**The exact sums of the vector unit without a choice for each number** (`vu1-madd-no-choice`, from my port of the first WRC, a2eb485).
+
+**All of them together, measured** (31 December 2026, the build without them against the one with them, from two saved states: a start and a stretch with a crowd):
+
+- Pictures: software renderer 20 of 20 the same. NVIDIA card with Vulkan at 1x, 2x and 3x: 120 of 120 the same, and 120 of 120 without the submit thread, as on Windows. The same processor cycles in every run.
+- Processor time a picture, two slow cores of a busy server, median of three rounds in turn (fewer where the queue paused one: crowd at 2x without the patches: 2):
+
+| Scene | 1x | 2x | 3x |
+| --- | --- | --- | --- |
+| Start | 79.0 to 64.3 ms | 80.3 to 68.8 ms | 95.3 to 79.8 ms |
+| Crowd | 55.3 to 47.5 ms | 71.3 to 68.0 ms | 74.0 to 68.5 ms |
+| Crowd, as on Windows | 56.9 to 49.0 ms | 75.0 to 63.4 ms | 82.4 to 67.2 ms |
+
+  That is 5 to 19 % less. What each patch gives alone was not measured here. Whether the game holds 50 pictures a second on two slow cores is not shown.
+- Not run: Direct3D 12 or Metal with a real graphics card, and a whole stage. After the update the setup compiles the game and its vector programs again, as after every change of the patches.
+
 ## 2026-12-31 · Version 1.0.3, published
 
 1.0.3 is out since 31 December 2026, built from `f81a138`. The published files were downloaded again and are the checked ones, byte for byte. What was checked is below.
