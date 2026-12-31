@@ -38,6 +38,9 @@ empty sectors missing at the end of a copy are no fault.
 **Five patches that save processor time** (`vu1-processor-cleanup`, `vif-quick-commands`, `page-shifts`, `masked-unpack`, `iop-held-blocks`), the same files as in my ports of WRC II Extreme (7273f17) and the first WRC.
 `vu1-cleanup-test-madd` corrects the expectation of one test. The package check runs the tests that belong to them.
 
+**A picture's data is written straight into memory that the graphics card fetches it from** (`frame-in-place`, from my WRC II Extreme port, 7273f17) instead of being copied there. `PS2_GPU_FRAME_IN_PLACE=0` turns it off; without such memory
+the data is copied as before. `ps2frameplacetest` tries that memory in the package run on every system.
+
 ## 2026-12-31 · Version 1.0.3, published
 
 1.0.3 is out since 31 December 2026, built from `f81a138`. The published files were downloaded again and are the checked ones, byte for byte. What was checked is below.

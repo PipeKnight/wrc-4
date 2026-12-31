@@ -1,0 +1,410 @@
+Write a frame's data where the graphics chip fetches it, instead of copying it there
+
+The words of a frame's tile lists (3 to 5 MB in a race) were built in ordinary memory and then copied by wgpuQueueWriteBuffer: on the submit thread
+where there is one, else on the drawing thread (Windows, macOS). With this patch the lists are built in buffers that stay mapped, and the chip copies
+from those. It needs wgpu's MappablePrimaryBuffers, which Vulkan, Direct3D 12 and Metal offer; without the feature, without a free buffer or if one
+cannot be mapped, the data is copied as before.
+
+PS2_GPU_FRAME_IN_PLACE=0 turns it off. PS2_TEST_FRAME_PIECES=N lends only N buffers, to test the way without one.
+
+diff --git a/runtime/src/gs/gpu/gpu.cpp b/runtime/src/gs/gpu/gpu.cpp
+index 2c5a453..6a13e82 100644
+--- a/runtime/src/gs/gpu/gpu.cpp
++++ b/runtime/src/gs/gpu/gpu.cpp
+@@ -373,15 +373,23 @@ WGPUBuffer g_profile_resolve = nullptr, g_profile_read = nullptr;
+ 
+ std::vector<Command> g_commands;
+ std::vector<std::array<std::uint32_t, kParamStride / 4>> g_param_records;
++using tiles::Block;
++namespace host_uploads {
++// Memory for `count` words of a frame's data and how many fit: memory that the chip can read when uploads go through ordinary memory and some of it is
++// free, otherwise from the heap.
++Block frame_block(std::size_t &count);
++void prefer_lent(Block &block, std::size_t &capacity);
++}
++
+ struct Arena {
+-    std::unique_ptr<std::uint32_t[]> words;
++    Block words;
+     std::size_t used = 0, capacity = 0;
+ 
+     std::uint32_t *grow(std::size_t count) {
+         if (used + count > capacity) {
+             std::size_t next = std::max<std::size_t>(capacity * 2, 1u << 20);
+             while (next < used + count) next *= 2;
+-            auto bigger = std::make_unique_for_overwrite<std::uint32_t[]>(next);
++            Block bigger = host_uploads::frame_block(next);
+             if (used) std::memcpy(bigger.get(), words.get(), used * 4);
+             words = std::move(bigger);
+             capacity = next;
+@@ -425,13 +433,13 @@ using tiles::Words;
+ struct Shapes {
+     Words words;
+     std::size_t begin = 0;  // the first word of the open batch
+-    std::vector<std::unique_ptr<std::uint32_t[]>> retired;
++    std::vector<Block> retired;
+ 
+     // Cold growth path kept out-of-line so append() inlines cleanly into draw().
+     [[gnu::noinline]] void grow(std::size_t count) {
+         std::size_t next = std::max<std::size_t>(words.capacity * 2, 1u << 20);
+         while (next < words.used + count) next *= 2;
+-        auto bigger = std::make_unique_for_overwrite<std::uint32_t[]>(next);
++        Block bigger = host_uploads::frame_block(next);
+         if (words.used) std::memcpy(bigger.get(), words.words.get(), words.used * 4);
+         if (tiles::backlog()) retired.push_back(std::move(words.words));  // a job may still read the old block: keep it until submit
+         words.words = std::move(bigger);
+@@ -3590,7 +3598,10 @@ struct Piece {
+     std::uint64_t size = 0;
+     std::uint8_t *at = nullptr;                // where it is mapped
+     std::atomic<bool> pending{false};          // waits for the chip to finish reading, then for the mapping
++    std::atomic<bool> held{false};             // lent to a frame's data (frame_block)
+ };
++std::atomic<bool> g_can_place{false};          // the device can take a frame's data from where it was written (set when it is opened)
++bool placing();                                // and it is wanted
+ constexpr std::size_t kPieces = 6;
+ struct Pieces { Piece of[kPieces]; };
+ std::atomic<bool> g_ready{false};                        // the device can do it (set when it is opened)
+@@ -3616,8 +3627,7 @@ void map(Piece &p) {
+ }
+ 
+ // A mapped piece with room for `size` bytes, or nullptr when there is none (the caller then writes as before).
+-Piece *take(Pieces *&pieces, std::uint64_t size) {
+-    if (!g_on) return nullptr;
++Piece *take(Pieces *&pieces, std::uint64_t size, std::uint64_t least = 8u << 20) {
+     if (!pieces) pieces = new Pieces;
+     for (int round = 0; round < 3; ++round) {
+         Piece *idle = nullptr;
+@@ -3629,7 +3639,7 @@ Piece *take(Pieces *&pieces, std::uint64_t size) {
+         }
+         if (idle) {  // none is large enough: a new one, mapped by the poll below because the chip does not use it yet
+             if (idle->buffer) wgpuBufferRelease(idle->buffer);
+-            idle->size = std::max<std::uint64_t>((size + size / 2 + 0xFFFFF) & ~0xFFFFFull, 8u << 20);
++            idle->size = std::max<std::uint64_t>((size + size / 2 + 0xFFFFF) & ~0xFFFFFull, least);
+             idle->buffer = make_buffer(idle->size, WGPUBufferUsage_MapRead | WGPUBufferUsage_CopySrc);
+             if (!idle->buffer) { g_on = g_ready = false; return nullptr; }
+             map(*idle);
+@@ -3639,28 +3649,144 @@ Piece *take(Pieces *&pieces, std::uint64_t size) {
+     return nullptr;
+ }
+ 
+-// Writes the parts into one piece and returns the commands that copy them to their buffers, or nullptr.
+-struct Part { WGPUBuffer to; std::uint64_t offset; const void *from; std::uint64_t size; };
++// The frame's data written in place: the arena and the shape records lie in pieces from the start, so the submit thread has nothing to copy, the
++// chip fetches them. The drawing thread takes a piece here and never waits for one: when all are with the chip, the frame's words come from the heap
++// and are copied as before. The submit thread gives a piece to the chip (lend()) and it comes back with the mapping. The memory is cached, so the
++// tile helper and the code that looks at earlier records can read it. Nothing here is of one system: Vulkan, Direct3D 12 and Metal all have such
++// memory, and wgpu offers it as MappablePrimaryBuffers. PS2_GPU_FRAME_IN_PLACE=0 turns it off.
++// PS2_TEST_FRAME_PIECES=N lends only N of the pieces, to test the way without one.
++constexpr std::size_t kFramePieces = 16;
++Piece *g_frame_pieces = nullptr;               // never freed, as above
++std::atomic<std::uint64_t> g_in_place{0}, g_in_place_bytes{0}, g_no_piece{0};  // for stats()
++
++bool placing() {
++    static const bool wanted = [] { const char *v = std::getenv("PS2_GPU_FRAME_IN_PLACE"); return !(v && v[0] == '0'); }();
++    return wanted && g_can_place;
++}
++
++Block lent_block(std::size_t &count) {
++    if (!placing()) return {};
++    if (!g_frame_pieces) {
++        g_frame_pieces = new Piece[kFramePieces];
++        tiles::GiveBack::back = [](void *piece) { static_cast<Piece *>(piece)->held = false; };
++    }
++    static const std::size_t pieces = [] {
++        const char *v = std::getenv("PS2_TEST_FRAME_PIECES");
++        return v ? std::min<std::size_t>(std::strtoul(v, nullptr, 10), kFramePieces) : kFramePieces;
++    }();
++    const std::uint64_t size = count * 4;
++    for (int round = 0; round < 2; ++round) {
++        Piece *idle = nullptr;
++        for (std::size_t i = 0; i < pieces; ++i) {
++            Piece &p = g_frame_pieces[i];
++            if (p.held || p.pending) continue;  // in this order: lend() sets pending before it lets go
++            if (p.at && p.size >= size) {
++                p.held = true;
++                count = p.size / 4;
++                return Block(reinterpret_cast<std::uint32_t *>(p.at), tiles::GiveBack{&p});
++            }
++            if (p.buffer && !p.at) {  // the device did not map it: everything goes the usual way from here on
++                g_can_place = false;
++                std::fprintf(stderr, "[gpu] a buffer for the frame's data could not be mapped: the data is copied as before\n");
++                return {};
++            }
++            if (!idle || !p.buffer) idle = &p;
++        }
++        if (!idle || round) break;
++        if (idle->buffer) wgpuBufferRelease(idle->buffer);
++        idle->at = nullptr;
++        idle->size = (size + 0xFFFFF) & ~0xFFFFFull;
++        idle->buffer = make_buffer(idle->size, WGPUBufferUsage_MapRead | WGPUBufferUsage_CopySrc);
++        if (!idle->buffer) break;
++        map(*idle);
++        wgpuDevicePoll(g_device, false, nullptr);  // the chip does not use it yet, so this maps it
++    }
++    ++g_no_piece;
++    return {};
++}
++
++std::size_t g_largest = 1u << 20;  // words; the drawing thread's
++
++Block frame_block(std::size_t &count) {
++    g_largest = std::max(g_largest, count);  // the next frames start with this much, so they need not grow and copy
++    if (Block lent = lent_block(count)) return lent;
++    return tiles::heap_block(count);
++}
++
++// The empty block of the next frame: one of the heap gives way to a piece as soon as there is one.
++void prefer_lent(Block &block, std::size_t &capacity) {
++    if (!placing() || block.get_deleter().lent) return;
++    g_largest = std::max(g_largest, capacity);
++    std::size_t count = g_largest;
++    if (Block lent = lent_block(count)) {
++        block = std::move(lent);
++        capacity = count;
++    }
++}
++
++// On the submit thread: the chip gets the block's piece. Returns the piece, whose buffer the caller copies from and then maps again (map()).
++Piece *lend(Block &block, std::size_t &capacity) {
++    Piece *piece = static_cast<Piece *>(block.get_deleter().lent);
++    if (!piece) return nullptr;
++    (void)block.release();
++    block.get_deleter().lent = nullptr;
++    capacity = 0;
++    piece->at = nullptr;
++    wgpuBufferUnmap(piece->buffer);
++    return piece;
++}
++
++// After the submit: each piece is mapped again as soon as the chip has read it.
++void reuse(Piece *const (&pieces)[3]) {
++    for (Piece *p : pieces) {
++        if (!p) continue;
++        map(*p);
++        p->held = false;
++    }
++}
++
++// Writes the parts into one piece and returns the commands that copy them to their buffers, or nullptr. Parts that lie in a piece already (`in`) are
++// only copied by the chip.
++struct Part { WGPUBuffer to; std::uint64_t offset; const void *from; std::uint64_t size; Piece *in = nullptr; };
+ WGPUCommandBuffer copy(const Part *parts, std::size_t count, Piece *&piece) {
+     std::uint64_t size = 0;
+-    for (std::size_t i = 0; i < count; ++i) size += parts[i].size;
+-    piece = size ? take(g_pieces, size) : nullptr;
+-    if (!piece) {
+-        if (size) ++g_direct;
+-        return nullptr;
+-    }
+-    ++g_jobs;
+-    g_bytes += size;
++    bool placed = false;
++    for (std::size_t i = 0; i < count; ++i) {
++        if (parts[i].in) placed = true;
++        else size += parts[i].size;
++    }
++    piece = size && (g_on || placed) ? take(g_pieces, size, placed ? 1u << 20 : 8u << 20) : nullptr;
++    if (!piece && size) {
++        ++g_direct;
++        if (!placed) return nullptr;
++        for (std::size_t i = 0; i < count; ++i)  // the queue makes these before the commands
++            if (parts[i].size && !parts[i].in) wgpuQueueWriteBuffer(g_queue, parts[i].to, parts[i].offset, parts[i].from, parts[i].size);
++    }
++    if (!piece && !placed) return nullptr;
++    if (piece) {
++        ++g_jobs;
++        g_bytes += size;
++    }
+     std::uint64_t at = 0;
+     for (std::size_t i = 0; i < count; ++i) {
++        if (!piece || parts[i].in) continue;
+         if (parts[i].size) std::memcpy(piece->at + at, parts[i].from, parts[i].size);
+         at += parts[i].size;
+     }
+-    piece->at = nullptr;
+-    wgpuBufferUnmap(piece->buffer);
++    if (piece) {
++        piece->at = nullptr;
++        wgpuBufferUnmap(piece->buffer);
++    }
+     WGPUCommandEncoder enc = wgpuDeviceCreateCommandEncoder(g_device, nullptr);
+     at = 0;
+     for (std::size_t i = 0; i < count; ++i) {
++        if (parts[i].in) {
++            if (parts[i].size) wgpuCommandEncoderCopyBufferToBuffer(enc, parts[i].in->buffer, 0, parts[i].to, parts[i].offset, parts[i].size);
++            ++g_in_place;
++            g_in_place_bytes += parts[i].size;
++            continue;
++        }
++        if (!piece) continue;
+         if (parts[i].size) wgpuCommandEncoderCopyBufferToBuffer(enc, piece->buffer, at, parts[i].to, parts[i].offset, parts[i].size);
+         at += parts[i].size;
+     }
+@@ -3756,9 +3882,12 @@ void run(Job &j) {
+     j.blit = false;
+     host_uploads::Piece *piece = nullptr;
+     WGPUCommandBuffer copies = nullptr;
++    host_uploads::Piece *arena = nullptr, *shapes = nullptr;  // the frame's data, when it was written in place
+     if (j.writes) {
+-        const host_uploads::Part parts[] = {{j.data, 0, j.arena.data(), j.arena.size() * 4},
+-                                            {j.data, j.arena.size() * 4, j.shapes.data(), j.shape_words * 4},
++        arena = host_uploads::lend(j.arena.words, j.arena.capacity);
++        shapes = host_uploads::lend(j.shapes.words, j.shapes.capacity);
++        const host_uploads::Part parts[] = {{j.data, 0, j.arena.data(), j.arena.size() * 4, arena},
++                                            {j.data, j.arena.size() * 4, j.shapes.data(), j.shape_words * 4, shapes},
+                                             {j.params, 0, j.records.data(), j.records.size() * kParamStride}};
+         copies = host_uploads::copy(parts, 3, piece);
+     }
+@@ -3774,7 +3903,8 @@ void run(Job &j) {
+         const WGPUCommandBuffer both[] = {copies, cmd};
+         wgpuQueueSubmit(g_queue, 2, both);
+         wgpuCommandBufferRelease(copies);
+-        host_uploads::map(*piece);  // done when the chip has read it
++        host_uploads::Piece *const pieces[3] = {piece, arena, shapes};
++        host_uploads::reuse(pieces);
+     } else {
+         wgpuQueueSubmit(g_queue, 1, &cmd);
+     }
+@@ -3938,6 +4068,28 @@ void upload_data() {
+     if (g_shapes.begin) wt::write(g_queue, g_data, g_arena.size() * 4, g_shapes.words.data(), g_shapes.begin * 4);
+ }
+ 
++// The same in place, for a submit without the submit thread (Windows and macOS): the commands that let the chip fetch the frame's data, to be submitted
++// before the frame's own, and the pieces to map again afterwards. The next frame gets its memory here.
++WGPUCommandBuffer place_frame(host_uploads::Piece *(&pieces)[3]) {
++    Words shapes;
++    const std::size_t arena_words = g_arena.size(), shape_words = g_shapes.begin, open = g_shapes.size();
++    std::swap(shapes, g_shapes.words);
++    host_uploads::prefer_lent(g_shapes.words.words, g_shapes.words.capacity);
++    if (open) g_shapes.words.append(shapes.data() + shape_words, open);  // the open batch's records stay here, at the front
++    g_shapes.begin = 0;
++    pieces[1] = host_uploads::lend(g_arena.words, g_arena.capacity);
++    pieces[2] = host_uploads::lend(shapes.words, shapes.capacity);
++    const host_uploads::Part parts[] = {{g_data, 0, g_arena.words.get(), arena_words * 4, pieces[1]},
++                                        {g_data, arena_words * 4, shapes.words.get(), shape_words * 4, pieces[2]},
++                                        {g_params, 0, g_param_records.data(), g_param_records.size() * kParamStride}};
++    WGPUCommandBuffer copies = host_uploads::copy(parts, 3, pieces[0]);
++    if (!copies)
++        for (const host_uploads::Part &part : parts)
++            if (part.size) wt::write(g_queue, part.to, part.offset, part.from, part.size);
++    host_uploads::prefer_lent(g_arena.words, g_arena.capacity);
++    return copies;
++}
++
+ void ensure_capacity() {
+     bool changed = false;
+     const std::uint64_t data_bytes = std::max<std::uint64_t>((g_arena.size() + g_shapes.begin) * 4, 16);
+@@ -4203,7 +4355,8 @@ void submit(WGPUTextureView present_view = nullptr, ReadbackCopy *copy) {
+     const bool post_writes = async && post::mode() == 1;
+     const bool post_blit = post::g_blit_pending && post_writes && present_view;
+     if (!post_blit) write_blit();  // first, as present() did before
+-    if (!post_writes) {
++    const bool placed = !async && !g_live && !g_bench.configured && host_uploads::placing();  // place_frame() below writes the frame's data
++    if (!post_writes && !placed) {
+         upload_data();
+         wt::write(g_queue, g_params, 0, g_param_records.data(), g_param_records.size() * kParamStride);
+     }
+@@ -4318,9 +4471,11 @@ void submit(WGPUTextureView present_view = nullptr, ReadbackCopy *copy) {
+             const std::size_t open = g_shapes.size();  // the open batch's records stay here, at the front (as Shapes::restart)
+             std::swap(j.shapes, g_shapes.words);
+             g_shapes.words.used = 0;
++            host_uploads::prefer_lent(g_shapes.words.words, g_shapes.words.capacity);
+             if (open) g_shapes.words.append(j.shapes.data() + j.shape_words, open);
+             g_shapes.begin = 0;
+         }
++        host_uploads::prefer_lent(g_arena.words, g_arena.capacity);
+         }
+         if (measure) g_query_pending = true;
+         post::go();
+@@ -4334,8 +4489,12 @@ void submit(WGPUTextureView present_view = nullptr, ReadbackCopy *copy) {
+     }
+     const std::uint64_t t_submit = g_live ? hw::live_clock() : 0;
+     {
++        host_uploads::Piece *pieces[3] = {};
++        WGPUCommandBuffer both[2] = {placed ? place_frame(pieces) : nullptr, cmd};
+         wt::Scope s(wt::kSubmit);
+-        wgpuQueueSubmit(g_queue, 1, &cmd);
++        wgpuQueueSubmit(g_queue, both[0] ? 2 : 1, both[0] ? both : both + 1);
++        if (both[0]) wgpuCommandBufferRelease(both[0]);
++        host_uploads::reuse(pieces);
+     }
+     if (g_live) hw::live_wgpu_time(card_work, t_finish, t_submit, hw::live_clock());
+     {
+@@ -5360,16 +5519,19 @@ static bool open_backend([[maybe_unused]] std::uint32_t backends, const char *na
+     g_timestamps = wgpuAdapterHasFeature(adapter, WGPUFeatureName_TimestampQuery);
+     if (g_timestamps) features[dd.requiredFeatureCount++] = WGPUFeatureName_TimestampQuery;
+     if (hw::enabled() && wgpuAdapterHasFeature(adapter, WGPUFeatureName_DualSourceBlending)) features[dd.requiredFeatureCount++] = WGPUFeatureName_DualSourceBlending;  // stored alpha in one draw; asked for only when the card path is on and the adapter offers it
++#ifndef __EMSCRIPTEN__
++    const auto mappable = static_cast<WGPUFeatureName>(WGPUNativeFeature_MappablePrimaryBuffers);
++    host_uploads::g_can_place = wgpuAdapterHasFeature(adapter, mappable) != 0;
++    if (host_uploads::g_can_place) features[dd.requiredFeatureCount++] = mappable;
++#endif
+ #ifdef __linux__
+     {
+         const char *v = std::getenv("PS2_GPU_HOST_UPLOADS");
+-        const auto mappable = static_cast<WGPUFeatureName>(WGPUNativeFeature_MappablePrimaryBuffers);
+         WGPUAdapterInfo chosen = WGPU_ADAPTER_INFO_INIT;
+         host_uploads::g_ready = !(v && v[0] == '0') && wgpuAdapterGetInfo(adapter, &chosen) == WGPUStatus_Success &&
+-                             chosen.backendType == WGPUBackendType_Vulkan && wgpuAdapterHasFeature(adapter, mappable);
++                             chosen.backendType == WGPUBackendType_Vulkan && host_uploads::g_can_place;
+         wgpuAdapterInfoFreeMembers(chosen);
+         host_uploads::g_on = host_uploads::g_ready && v && v[0] == '1';
+-        if (host_uploads::g_ready) features[dd.requiredFeatureCount++] = mappable;
+     }
+ #endif
+     dd.requiredFeatures = features;
+@@ -6913,6 +7075,10 @@ void stats() {
+         std::fprintf(stderr, "[gpu] texture uploads: %llu through ordinary memory (%.1f KB each), %llu directly since, %llu pieces filled up\n", static_cast<unsigned long long>(host_uploads::g_later),
+                      static_cast<double>(host_uploads::g_later_bytes) / 1e3 / static_cast<double>(host_uploads::g_later), static_cast<unsigned long long>(host_uploads::g_later_direct),
+                      static_cast<unsigned long long>(host_uploads::g_later_full));
++    if (host_uploads::g_in_place || host_uploads::g_no_piece)
++        std::fprintf(stderr, "[gpu] uploads: %llu blocks written in place (%.1f MB each), %llu times no piece was free\n", static_cast<unsigned long long>(host_uploads::g_in_place),
++                     host_uploads::g_in_place ? static_cast<double>(host_uploads::g_in_place_bytes) / 1e6 / static_cast<double>(host_uploads::g_in_place) : 0.0,
++                     static_cast<unsigned long long>(host_uploads::g_no_piece));
+     if (host_uploads::g_jobs)
+         std::fprintf(stderr, "[gpu] uploads: %llu through ordinary memory (%.1f MB each), %llu directly\n", static_cast<unsigned long long>(host_uploads::g_jobs),
+                      host_uploads::g_jobs ? static_cast<double>(host_uploads::g_bytes) / 1e6 / static_cast<double>(host_uploads::g_jobs) : 0.0, static_cast<unsigned long long>(host_uploads::g_direct));
+diff --git a/runtime/src/gs/gpu/tiles.hpp b/runtime/src/gs/gpu/tiles.hpp
+index 42dd4f0..2c724f9 100644
+--- a/runtime/src/gs/gpu/tiles.hpp
++++ b/runtime/src/gs/gpu/tiles.hpp
+@@ -35,8 +35,20 @@ constexpr std::size_t kKeepWords = 1u << 20;  // a released job frees a buffer t
+ 
+ // A growing array of 32-bit words. std::vector's insert costs more than the copy it makes (it runs once per shape, about 50,000 times a frame), and
+ // growing by hand does not zero the new words first.
++// The memory of a frame's words: from the heap, or lent by the drawing code, which can hand out memory that the chip reads too (gpu.cpp, host_uploads).
++struct GiveBack {
++    inline static void (*back)(void *) = nullptr;
++    void *lent = nullptr;  // whose memory it is; nothing for the heap
++    void operator()(std::uint32_t *p) const {
++        if (lent) back(lent);
++        else delete[] p;
++    }
++};
++using Block = std::unique_ptr<std::uint32_t[], GiveBack>;
++inline Block heap_block(std::size_t count) { return Block(new std::uint32_t[count]); }
++
+ struct Words {
+-    std::unique_ptr<std::uint32_t[]> words;
++    Block words;
+     std::size_t used = 0, capacity = 0;
+ 
+     void append(const std::uint32_t *from, std::size_t count) {
+@@ -47,7 +59,7 @@ struct Words {
+     void grow(std::size_t need) {
+         std::size_t next = std::max<std::size_t>(capacity * 2, 1u << 16);
+         while (next < need) next *= 2;
+-        auto bigger = std::make_unique_for_overwrite<std::uint32_t[]>(next);
++        Block bigger = heap_block(next);
+         if (used) std::memcpy(bigger.get(), words.get(), used * 4);
+         words = std::move(bigger);
+         capacity = next;
+@@ -57,7 +69,7 @@ struct Words {
+         if (count > capacity) {
+             std::size_t next = std::max<std::size_t>(capacity * 2, 1u << 14);
+             while (next < count) next *= 2;
+-            words = std::make_unique_for_overwrite<std::uint32_t[]>(next);
++            words = heap_block(next);
+             capacity = next;
+         }
+         used = count;

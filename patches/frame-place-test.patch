@@ -1,0 +1,214 @@
+A test of the memory that a frame's data could be written into directly: ps2frameplacetest
+
+Each frame's data (about 5 MB in a race) is written into ordinary memory and then copied for the graphics chip. The copy could go if the data were
+written into a buffer that stays mapped and that the chip copies from. wgpu offers that as MappablePrimaryBuffers on Vulkan, Direct3D 12 and Metal.
+The test tries it on the machine at hand and compares every word. The runtime itself does not change here.
+
+diff --git a/CMakeLists.txt b/CMakeLists.txt
+index 83db47a..734dc83 100644
+--- a/CMakeLists.txt
++++ b/CMakeLists.txt
+@@ -319,6 +319,20 @@ if(NOT EMSCRIPTEN AND EXISTS "${PS2_WGPU_DIR}/lib/libwgpu_native.a")
+     endif()
+ endif()
+ 
++# The memory that PS2_GPU_FRAME_IN_PLACE=1 relies on, tried on the machine at hand: ninja ps2frameplacetest. Uses wgpu only, not the runtime.
++if(NOT EMSCRIPTEN AND EXISTS "${PS2_WGPU_DIR}/lib/libwgpu_native.a")
++    add_executable(ps2frameplacetest EXCLUDE_FROM_ALL tests/frame_in_place.cpp)
++    target_include_directories(ps2frameplacetest PRIVATE "${PS2_WGPU_DIR}/include")
++    if(WIN32)
++        target_link_libraries(ps2frameplacetest PRIVATE "${PS2_WGPU_DIR}/lib/libwgpu_native.a" ws2_32 userenv ntdll synchronization pthread m)
++    else()
++        target_link_libraries(ps2frameplacetest PRIVATE "${PS2_WGPU_DIR}/lib/libwgpu_native.a" dl pthread m)
++    endif()
++    if(APPLE)
++        target_link_libraries(ps2frameplacetest PRIVATE "-framework Metal" "-framework QuartzCore" "-framework Foundation" "-framework CoreFoundation" "-framework IOKit" "-framework IOSurface" objc)
++    endif()
++endif()
++
+ if(NOT EMSCRIPTEN)
+     add_executable(ps2sifcmdtest EXCLUDE_FROM_ALL tests/sif_cmd_intr.cpp)
+     target_include_directories(ps2sifcmdtest PRIVATE runtime/src)
+diff --git a/tests/frame_in_place.cpp b/tests/frame_in_place.cpp
+new file mode 100644
+index 0000000..2e38939
+--- /dev/null
++++ b/tests/frame_in_place.cpp
+@@ -0,0 +1,177 @@
++// The memory that PS2_GPU_FRAME_IN_PLACE=1 relies on (gpu.cpp, host_uploads::lent_block): a buffer that stays mapped while a frame's data is written
++// into it, also read back by the processor, and that the graphics chip then copies from. Not every system promises that such a buffer can be a source,
++// so this tries it on the machine at hand. No game data; opens a graphics device by itself. Software adapters count too.
++//
++//   ps2frameplacetest [vulkan|dx12|metal]      exit code 0 when every word arrived, 77 when there is no such device
++//
++// The times are only shown: the copy that a frame costs now (wgpuQueueWriteBuffer), writing into the mapped memory and reading from it against
++// ordinary memory. Reading as fast as there means that the memory is cached, which the tile helper needs.
++#include <webgpu/webgpu.h>
++#include <webgpu/wgpu.h>
++
++#include <algorithm>
++#include <chrono>
++#include <cstdint>
++#include <cstdio>
++#include <cstring>
++#include <memory>
++#include <string>
++#include <vector>
++
++namespace {
++using Clock = std::chrono::steady_clock;
++double ms(Clock::time_point from) { return std::chrono::duration<double, std::milli>(Clock::now() - from).count(); }
++WGPUInstance g_instance;
++WGPUAdapter g_adapter;
++WGPUDevice g_device;
++WGPUQueue g_queue;
++int g_errors = 0;
++
++void on_error(WGPUDevice const *, WGPUErrorType, WGPUStringView m, void *, void *) {
++    if (g_errors++ < 3) std::printf("device error: %.*s\n", static_cast<int>(m.length == WGPU_STRLEN ? std::strlen(m.data) : m.length), m.data);
++}
++
++bool open(const std::string &api) {
++    WGPUInstanceExtras extras = {};
++    extras.chain.sType = static_cast<WGPUSType>(WGPUSType_InstanceExtras);
++    extras.backends = api == "vulkan" ? WGPUInstanceBackend_Vulkan : api == "dx12" ? WGPUInstanceBackend_DX12 : api == "metal" ? WGPUInstanceBackend_Metal : WGPUInstanceBackend_Primary;
++    extras.dx12ShaderCompiler = WGPUDx12Compiler_Fxc;
++    WGPUInstanceDescriptor id = WGPU_INSTANCE_DESCRIPTOR_INIT;
++    id.nextInChain = &extras.chain;
++    g_instance = wgpuCreateInstance(&id);
++    WGPURequestAdapterOptions options = WGPU_REQUEST_ADAPTER_OPTIONS_INIT;
++    options.powerPreference = WGPUPowerPreference_HighPerformance;
++    for (int fallback = 0; fallback < 2 && !g_adapter; ++fallback) {
++        bool done = false;
++        options.forceFallbackAdapter = fallback;
++        WGPURequestAdapterCallbackInfo cb = WGPU_REQUEST_ADAPTER_CALLBACK_INFO_INIT;
++        cb.mode = WGPUCallbackMode_AllowSpontaneous;
++        cb.callback = [](WGPURequestAdapterStatus s, WGPUAdapter a, WGPUStringView, void *out, void *flag) {
++            if (s == WGPURequestAdapterStatus_Success) *static_cast<WGPUAdapter *>(out) = a;
++            *static_cast<bool *>(flag) = true;
++        };
++        cb.userdata1 = &g_adapter;
++        cb.userdata2 = &done;
++        wgpuInstanceRequestAdapter(g_instance, &options, cb);
++        while (!done) wgpuInstanceProcessEvents(g_instance);
++    }
++    if (!g_adapter) return false;
++    WGPUAdapterInfo info = WGPU_ADAPTER_INFO_INIT;
++    wgpuAdapterGetInfo(g_adapter, &info);
++    std::printf("%.*s on %s\n", static_cast<int>(info.device.length), info.device.data,
++                info.backendType == WGPUBackendType_D3D12 ? "Direct3D 12" : info.backendType == WGPUBackendType_Vulkan ? "Vulkan" : info.backendType == WGPUBackendType_Metal ? "Metal" : "another API");
++    wgpuAdapterInfoFreeMembers(info);
++    const auto mappable = static_cast<WGPUFeatureName>(WGPUNativeFeature_MappablePrimaryBuffers);
++    if (!wgpuAdapterHasFeature(g_adapter, mappable)) {
++        std::puts("this adapter does not offer MappablePrimaryBuffers");
++        return false;
++    }
++    WGPUDeviceDescriptor dd = WGPU_DEVICE_DESCRIPTOR_INIT;
++    dd.requiredFeatureCount = 1;
++    dd.requiredFeatures = &mappable;
++    dd.uncapturedErrorCallbackInfo.callback = on_error;
++    bool done = false;
++    WGPURequestDeviceCallbackInfo cb = WGPU_REQUEST_DEVICE_CALLBACK_INFO_INIT;
++    cb.mode = WGPUCallbackMode_AllowSpontaneous;
++    cb.callback = [](WGPURequestDeviceStatus s, WGPUDevice d, WGPUStringView, void *out, void *flag) {
++        if (s == WGPURequestDeviceStatus_Success) *static_cast<WGPUDevice *>(out) = d;
++        *static_cast<bool *>(flag) = true;
++    };
++    cb.userdata1 = &g_device;
++    cb.userdata2 = &done;
++    wgpuAdapterRequestDevice(g_adapter, &dd, cb);
++    while (!done) wgpuInstanceProcessEvents(g_instance);
++    if (g_device) g_queue = wgpuDeviceGetQueue(g_device);
++    return g_device != nullptr;
++}
++
++WGPUBuffer make_buffer(std::uint64_t size, WGPUBufferUsage usage) {
++    WGPUBufferDescriptor d = WGPU_BUFFER_DESCRIPTOR_INIT;
++    d.size = size;
++    d.usage = usage;
++    return wgpuDeviceCreateBuffer(g_device, &d);
++}
++
++std::uint32_t *map(WGPUBuffer buffer, std::uint64_t size) {
++    int state = 0;
++    WGPUBufferMapCallbackInfo cb = WGPU_BUFFER_MAP_CALLBACK_INFO_INIT;
++    cb.mode = WGPUCallbackMode_AllowProcessEvents;
++    cb.callback = [](WGPUMapAsyncStatus s, WGPUStringView, void *out, void *) { *static_cast<int *>(out) = s == WGPUMapAsyncStatus_Success ? 1 : 2; };
++    cb.userdata1 = &state;
++    wgpuBufferMapAsync(buffer, WGPUMapMode_Read, 0, size, cb);
++    for (const auto from = Clock::now(); !state && ms(from) < 60000;) wgpuDevicePoll(g_device, true, nullptr);
++    return state == 1 ? static_cast<std::uint32_t *>(const_cast<void *>(wgpuBufferGetConstMappedRange(buffer, 0, size))) : nullptr;
++}
++
++std::uint32_t word(std::uint32_t round, std::uint32_t i) { return (i * 2654435761u) ^ (round * 0x9E3779B9u + 0x5AA5u); }
++double middle(std::vector<double> v) {
++    std::sort(v.begin(), v.end());
++    return v[v.size() / 2];
++}
++}  // namespace
++
++int main(int argc, char **argv) {
++    if (!open(argc > 1 ? argv[1] : "")) {
++        std::puts("no such device, nothing tried");
++        return 77;
++    }
++    constexpr std::uint32_t kWords = 1'200'000, kPieces = 3, kRounds = 24;  // 4.8 MB, a frame of a race
++    constexpr std::uint64_t kSize = kWords * 4ull;
++    WGPUBuffer piece[kPieces], target = make_buffer(kSize + 256, WGPUBufferUsage_Storage | WGPUBufferUsage_CopyDst | WGPUBufferUsage_CopySrc);
++    WGPUBuffer back = make_buffer(kSize, WGPUBufferUsage_MapRead | WGPUBufferUsage_CopyDst);
++    std::uint32_t *at[kPieces];
++    for (std::uint32_t i = 0; i < kPieces; ++i) {
++        piece[i] = make_buffer(kSize, WGPUBufferUsage_MapRead | WGPUBufferUsage_CopySrc);
++        at[i] = map(piece[i], kSize);
++        if (!at[i]) return std::puts("a buffer could not be mapped"), 1;
++    }
++    auto plain = std::make_unique<std::uint32_t[]>(kWords);
++    std::vector<double> usual, in_place, read_mapped, read_plain;
++    std::uint64_t wrong = 0, changed = 0;
++    std::uint32_t sums = 0;
++    for (std::uint32_t round = 0; round < kRounds; ++round) {
++        const std::uint32_t p = round % kPieces;
++        for (std::uint32_t i = 0; i < kWords; ++i) plain[i] = word(round, i);
++        auto from = Clock::now();
++        std::memcpy(at[p], plain.get(), kSize);
++        in_place.push_back(ms(from));
++        std::uint32_t a = 0, b = 0;
++        from = Clock::now();
++        for (std::uint32_t i = 0; i < kWords; i += 7) a += at[p][i];  // steps, as the helper looks at single words of a record
++        read_mapped.push_back(ms(from));
++        from = Clock::now();
++        for (std::uint32_t i = 0; i < kWords; i += 7) b += plain[i];
++        read_plain.push_back(ms(from));
++        changed += a != b;
++        sums += a;
++        wgpuBufferUnmap(piece[p]);
++        const std::uint64_t offset = (round % 5) * 4;
++        WGPUCommandEncoder enc = wgpuDeviceCreateCommandEncoder(g_device, nullptr);
++        wgpuCommandEncoderCopyBufferToBuffer(enc, piece[p], 0, target, offset, kSize);
++        WGPUCommandBuffer first = wgpuCommandEncoderFinish(enc, nullptr);
++        wgpuCommandEncoderRelease(enc);
++        enc = wgpuDeviceCreateCommandEncoder(g_device, nullptr);
++        wgpuCommandEncoderCopyBufferToBuffer(enc, target, offset, back, 0, kSize);
++        WGPUCommandBuffer second = wgpuCommandEncoderFinish(enc, nullptr);
++        wgpuCommandEncoderRelease(enc);
++        const WGPUCommandBuffer both[] = {first, second};
++        wgpuQueueSubmit(g_queue, 2, both);
++        wgpuCommandBufferRelease(first);
++        wgpuCommandBufferRelease(second);
++        const std::uint32_t *result = map(back, kSize);
++        if (!result) return std::puts("the result could not be mapped"), 1;
++        for (std::uint32_t i = 0; i < kWords; ++i) wrong += result[i] != word(round, i);
++        wgpuBufferUnmap(back);
++        at[p] = map(piece[p], kSize);
++        if (!at[p]) return std::puts("a buffer could not be mapped again"), 1;
++        from = Clock::now();
++        wgpuQueueWriteBuffer(g_queue, target, 0, plain.get(), kSize);
++        usual.push_back(ms(from));
++        wgpuQueueSubmit(g_queue, 0, nullptr);
++        wgpuDevicePoll(g_device, true, nullptr);
++    }
++    std::printf("%u frames of %.1f MB: %llu words wrong, %llu times the mapped memory did not hold what was written, %d device errors (%08X)\n", kRounds, kSize / 1e6,
++                static_cast<unsigned long long>(wrong), static_cast<unsigned long long>(changed), g_errors, sums);
++    std::printf("ms a frame, middle value: usual copy %.2f; written in place %.2f; every 7th word read there %.2f, from ordinary memory %.2f\n", middle(usual), middle(in_place), middle(read_mapped), middle(read_plain));
++    return wrong || changed || g_errors ? 1 : 0;
++}
