@@ -1,0 +1,39 @@
+The test of the late clean-up expects the console's sums in MADD and MSUB
+
+vu1-exact-madd.patch changes what MADD and MSUB give, but tests/test_vu_cleanup.cpp still compared them with the old way, so ps2vucleanuptest
+failed with and without vu1-processor-cleanup.patch, in the same places. The sums are now worked out in whole numbers with fp::add. From the form
+of vu1-exact-madd.patch that my Racing Battle port tried. Only the test changes.
+
+diff --git a/tests/test_vu_cleanup.cpp b/tests/test_vu_cleanup.cpp
+index b8410fd..b331b54 100644
+--- a/tests/test_vu_cleanup.cpp
++++ b/tests/test_vu_cleanup.cpp
+@@ -55,6 +55,13 @@ void take_flags(Out &o, int i, v4u unflushed) {
+     o.status[i] = r.status;
+ }
+ 
++// The sum of MADD and MSUB is the console's adder (vsumd); here it is worked out in whole numbers, lane by lane.
++v4u console_sum(v4u acc, v4u product, std::uint32_t sign) {
++    acc = vfix(acc);
++    for (int k = 0; k < 4; ++k) acc[k] = fp::add(acc[k], product[k] ^ sign);
++    return vfix(acc);
++}
++
+ // The old way: every operand cleaned, every result cleaned at once. Runs with the default MXCSR.
+ __attribute__((noinline)) void eager(const std::uint32_t *a, const std::uint32_t *b, const std::uint32_t *c, Out *out, std::size_t quads) {
+     for (std::size_t i = 0; i < quads; ++i) {
+@@ -63,11 +70,11 @@ __attribute__((noinline)) void eager(const std::uint32_t *a, const std::uint32_t
+         o.value[0] = vadd(A, B);
+         o.value[1] = vsub(A, B);
+         o.value[2] = vmul(A, B);
+-        o.value[3] = vmadd(C, A, B);
+-        o.value[4] = vmsub(C, A, B);
++        o.value[3] = console_sum(C, vmul(A, B), 0);
++        o.value[4] = console_sum(C, vmul(A, B), 0x80000000u);
+         o.value[5] = vmul(o.value[0], C);
+         o.value[6] = vadd(o.value[2], C);
+-        o.value[7] = vmadd(o.value[1], o.value[2], C);
++        o.value[7] = console_sum(o.value[1], vmul(o.value[2], C), 0);
+         o.value[8] = vsubn(vfix(A), vfix(vsplat(c[i * 4])));
+         for (int k = 0; k < kResults; ++k) take_flags(o, k, o.value[k]);
+     }

@@ -1,0 +1,82 @@
+Unpack vertex data with a write mask an element at a time
+
+VIF UNPACK had fast forms only without the write mask (STMASK); with it every lane of every row went through the general loop. Games that fill their vertices in several passes, position first, then
+colour and texture place, use the mask for most of their data: two of three UNPACKs in a Rumble Racing race. Now the mask becomes whole-register masks and one element is written at a time, for normal and
+skipping write cycles, all STMOD modes. Filling write cycles, V4-5 and processors without SSE4.1 keep the general loop.
+Test: ps2vifunpacktest (its random streams already hold masked UNPACKs).
+
+By PipeKnight, from Rumble Racing. No game code is in this patch.
+
+diff --git a/runtime/src/vif.cpp b/runtime/src/vif.cpp
+index c0c318b..b4618c2 100644
+--- a/runtime/src/vif.cpp
++++ b/runtime/src/vif.cpp
+@@ -335,6 +335,54 @@ void unpack_fast(std::uint8_t *mem, std::uint32_t mask, std::uint32_t addr, std:
+     }
+     if constexpr (Mode >= 2) _mm_storeu_si128(reinterpret_cast<__m128i *>(row_regs), row);
+ }
++
++// What STMASK selects for the four lanes of each of the four write cycles, as whole-register masks.
++struct LaneMasks {
++    __m128i data[4], row[4], keep[4], col[4];  // col holds the values, not a mask: the one column register of that cycle in its lanes
++    LaneMasks(std::uint32_t mask, const std::uint32_t *col_regs, std::uint32_t cycles) {
++        for (std::uint32_t r = 0; r < 4 && r < cycles; ++r) {  // two bits a lane: 0 data, 1 row, 2 column, 3 keep
++            const __m128i bits = _mm_and_si128(_mm_set1_epi32(static_cast<int>(mask >> (r * 8))), _mm_setr_epi32(0x03, 0x0C, 0x30, 0xC0));
++            data[r] = _mm_cmpeq_epi32(bits, _mm_setzero_si128());
++            row[r] = _mm_cmpeq_epi32(bits, _mm_setr_epi32(0x01, 0x04, 0x10, 0x40));
++            col[r] = _mm_and_si128(_mm_cmpeq_epi32(bits, _mm_setr_epi32(0x02, 0x08, 0x20, 0x80)), _mm_set1_epi32(static_cast<int>(col_regs[r])));
++            keep[r] = _mm_cmpeq_epi32(bits, _mm_setr_epi32(0x03, 0x0C, 0x30, 0xC0));
++        }
++    }
++};
++
++// UNPACK with the write mask, normal or skipping write cycles: the same as the loop at the end of unpack(), an element instead of a lane at a time.
++// Only lanes that take the data see STMOD and change the row registers.
++template <std::uint32_t Bits, std::uint32_t Components, bool Usn, std::uint32_t Mode>
++void unpack_masked(std::uint8_t *mem, std::uint32_t mask, std::uint32_t addr, std::uint32_t wl, std::uint32_t skip, const std::uint8_t *bytes, std::uint32_t num, std::uint32_t *row_regs,
++                   const LaneMasks &lanes) {
++    constexpr std::size_t stride = static_cast<std::size_t>(Components) * Bits / 8;
++    __m128i row = _mm_loadu_si128(reinterpret_cast<const __m128i *>(row_regs));
++    std::uint32_t cycle = 0;
++    for (std::uint32_t n = 0; n < num; ++n) {
++        const std::uint32_t r = cycle < 3 ? cycle : 3u;
++        auto *q = reinterpret_cast<__m128i *>(mem + static_cast<std::size_t>(addr & mask) * 16);
++        const __m128i before = row, value = apply_mode<Mode>(unpack_element<Bits, Components, Usn>(bytes + n * stride), row);
++        if constexpr (Mode >= 2) row = _mm_blendv_epi8(before, row, lanes.data[r]);
++        const __m128i taken = _mm_or_si128(_mm_and_si128(value, lanes.data[r]), _mm_and_si128(before, lanes.row[r]));
++        _mm_storeu_si128(q, _mm_or_si128(_mm_or_si128(taken, lanes.col[r]), _mm_and_si128(_mm_loadu_si128(q), lanes.keep[r])));
++        ++addr;
++        if (++cycle >= wl) {
++            addr += skip;
++            cycle = 0;
++        }
++    }
++    if constexpr (Mode >= 2) _mm_storeu_si128(reinterpret_cast<__m128i *>(row_regs), row);
++}
++
++using MaskedUnpack = void (*)(std::uint8_t *, std::uint32_t, std::uint32_t, std::uint32_t, std::uint32_t, const std::uint8_t *, std::uint32_t, std::uint32_t *, const LaneMasks &);
++
++template <std::uint32_t Bits, std::uint32_t Mode>
++constexpr MaskedUnpack kMaskedForm[4][2] = {{unpack_masked<Bits, 1, false, Mode>, unpack_masked<Bits, 1, true, Mode>}, {unpack_masked<Bits, 2, false, Mode>, unpack_masked<Bits, 2, true, Mode>},
++                                            {unpack_masked<Bits, 3, false, Mode>, unpack_masked<Bits, 3, true, Mode>}, {unpack_masked<Bits, 4, false, Mode>, unpack_masked<Bits, 4, true, Mode>}};
++
++// [STMOD][VL]: then [VN][USN]
++constexpr const MaskedUnpack (*kMaskedUnpack[4][3])[2] = {{kMaskedForm<32, 0>, kMaskedForm<16, 0>, kMaskedForm<8, 0>}, {kMaskedForm<32, 1>, kMaskedForm<16, 1>, kMaskedForm<8, 1>},
++                                                          {kMaskedForm<32, 2>, kMaskedForm<16, 2>, kMaskedForm<8, 2>}, {kMaskedForm<32, 3>, kMaskedForm<16, 3>, kMaskedForm<8, 3>}};
+ #else
+ template <std::uint32_t Bits, std::uint32_t Components, bool Usn, std::uint32_t Mode>
+ void unpack_fast(std::uint8_t *mem, std::uint32_t mask, std::uint32_t addr, std::uint32_t wl, std::uint32_t skip, const std::uint8_t *bytes, std::uint32_t num, std::uint32_t *row) {
+@@ -475,6 +523,13 @@ void unpack(int unit, std::uint32_t cmd, const std::uint32_t *data, const Ctx &c
+         u.num = 0;
+         return;
+     }
++#if defined(__SSE4_1__)
++    if (masked && !(wl > cl) && vl != 3) {
++        kMaskedUnpack[u.mode][vl][vn][usn ? 1 : 0](mem, wrap - 1, addr, wl, cl - wl, reinterpret_cast<const std::uint8_t *>(data), num, u.row, LaneMasks(u.mask, u.col, wl));
++        u.num = 0;
++        return;
++    }
++#endif
+     for (std::uint32_t n = 0; n < num; ++n) {
+         const bool fill = wl > cl && cycle >= cl;
+         std::uint32_t value[4] = {0, 0, 0, 0};

@@ -35,6 +35,9 @@ A clean-up that was ended by force no longer leaves a temporary folder behind (f
 **A disc image that was cut off is refused.** The setup compares the image with the end of the last file on the disc and names the file and both sizes. Before, such a copy started and the game waited for ever at the first file behind its end. The check is that of my Kaido Racer port;
 empty sectors missing at the end of a copy are no fault.
 
+**Five patches that save processor time** (`vu1-processor-cleanup`, `vif-quick-commands`, `page-shifts`, `masked-unpack`, `iop-held-blocks`), the same files as in my ports of WRC II Extreme (7273f17) and the first WRC.
+`vu1-cleanup-test-madd` corrects the expectation of one test. The package check runs the tests that belong to them.
+
 ## 2026-12-31 · Version 1.0.3, published
 
 1.0.3 is out since 31 December 2026, built from `f81a138`. The published files were downloaded again and are the checked ones, byte for byte. What was checked is below.

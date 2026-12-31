@@ -1,0 +1,82 @@
+Less waiting in the drawing thread
+
+Two places where the drawing thread spent time without doing work, found with a profiler on slow cores:
+
+- Every draw asks which pages of graphics memory its picture, its depths and each level of its texture cover. That took five divisions for each range.
+  All the sizes are powers of two, so shifts give the same numbers.
+- The corners of a strip come from packets that another core has just written. The loop now asks for them a few corners ahead.
+
+The pictures and the quick saves stay the same, byte for byte.
+
+By PipeKnight, from Rumble Racing. No game code is in this patch.
+
+diff --git a/runtime/src/gs/gpu/gpu.cpp b/runtime/src/gs/gpu/gpu.cpp
+index 31da523..2c5a453 100644
+--- a/runtime/src/gs/gpu/gpu.cpp
++++ b/runtime/src/gs/gpu/gpu.cpp
+@@ -21,6 +21,7 @@
+ #include <algorithm>
+ #include <array>
+ #include <atomic>
++#include <bit>
+ #include <cctype>
+ #include <chrono>
+ #include <condition_variable>
+@@ -897,13 +898,25 @@ void page_size(std::uint32_t psm, std::uint32_t &pw, std::uint32_t &ph) {
+     }
+ }
+ 
++// Where the page of a pixel starts, in bytes. Every draw asks for the pages of its picture, its depths and each level of its texture, so the sizes,
++// all powers of two, are shifts here: a slow core needs many cycles for a division, and there were five for each range.
++struct PageOf {
++    int across, down;
++    std::uint64_t base, per_row;
++    PageOf(std::uint32_t bp, std::uint32_t bw, std::uint32_t psm) : base(static_cast<std::uint64_t>(bp) * 256) {
++        std::uint32_t pw, ph;
++        page_size(psm, pw, ph);
++        across = std::countr_zero(pw);
++        down = std::countr_zero(ph);
++        per_row = std::max<std::uint32_t>(1, (bw * 64) >> across);
++    }
++    std::uint64_t operator()(int x, int y) const {
++        return base + ((static_cast<std::uint64_t>(std::max(x, 0)) >> across) + (static_cast<std::uint64_t>(std::max(y, 0)) >> down) * per_row) * 8192;
++    }
++};
++
+ Range region(std::uint32_t bp, std::uint32_t bw, std::uint32_t psm, int x0, int y0, int x1, int y1) {
+-    std::uint32_t pw, ph;
+-    page_size(psm, pw, ph);
+-    const std::uint64_t per_row = std::max<std::uint32_t>(1, bw * 64 / pw);
+-    const auto page = [&](int x, int y) {
+-        return static_cast<std::uint64_t>(bp) * 256 + (static_cast<std::uint64_t>(std::max(x, 0)) / pw + static_cast<std::uint64_t>(std::max(y, 0)) / ph * per_row) * 8192;
+-    };
++    const PageOf page(bp, bw, psm);
+     Range r;
+     r.add(std::min(page(x0, y0), static_cast<std::uint64_t>(bp) * 256), page(x1, y1) + 8192);
+     return r;
+@@ -1115,12 +1128,7 @@ Range repeat_range(const std::uint32_t *rec, const std::uint32_t *setup, const R
+ }
+ 
+ Range pages(std::uint32_t bp, std::uint32_t bw, std::uint32_t psm, int x0, int y0, int x1, int y1) {
+-    std::uint32_t pw, ph;
+-    page_size(psm, pw, ph);
+-    const std::uint64_t per_row = std::max<std::uint32_t>(1, bw * 64 / pw);
+-    const auto page = [&](int x, int y) {
+-        return static_cast<std::uint64_t>(bp) * 256 + (static_cast<std::uint64_t>(std::max(x, 0)) / pw + static_cast<std::uint64_t>(std::max(y, 0)) / ph * per_row) * 8192;
+-    };
++    const PageOf page(bp, bw, psm);
+     Range r;
+     r.add(page(x0, y0), page(x1, y1) + 8192);
+     return r;
+diff --git a/runtime/src/gs/gs.cpp b/runtime/src/gs/gs.cpp
+index fc05f58..57a6153 100644
+--- a/runtime/src/gs/gs.cpp
++++ b/runtime/src/gs/gs.cpp
+@@ -1255,6 +1255,7 @@ struct StripBlock {
+             for (std::uint32_t i = 0; i < take; ++i, p += 48) {
+                 const int at = n + static_cast<int>(i);
+                 const std::uint32_t w = word(p, 11);
++                __builtin_prefetch(p + 512);  // another core wrote these packets a moment ago: fetched early, the next corners do not wait for it
+                 from[at] = p;
+                 gpu::prim_setup::strip_corner(strip, at, word(p, 8) & 0xFFFFu, word(p, 9) & 0xFFFFu, ofx, ofy);
+                 std::memcpy(strip.stq[at], p, 16);

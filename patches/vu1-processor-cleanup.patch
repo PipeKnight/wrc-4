@@ -1,0 +1,191 @@
+Compiled VU1 programs run with round toward zero and flush to zero, so finished results need no clamp and no flush. Needs upstream-vu1-round-to-zero.patch and upstream-vu1-divide-inline.patch; the vector programs must be compiled again.
+
+By PipeKnight, from The Fast and the Furious; fitted to vu1-exact-madd.patch in my port of the first WRC. No game code is in this patch.
+
+diff --git a/recomp/vurecomp_gen.cpp b/recomp/vurecomp_gen.cpp
+index 78a3e74..1ca812c 100644
+--- a/recomp/vurecomp_gen.cpp
++++ b/recomp/vurecomp_gen.cpp
+@@ -241,11 +241,15 @@ Upper upper(std::uint32_t hi, bool flags_live, bool exact = false, FlagMode mode
+             nb = "ub";
+             ns = std::format("vguard({}, ub)", ns);
+         }
++        // The compiler must not know an operand of the operation that gives the result: it would turn x * 1 and x - 0 into x, and a
++        // denormal x (an operand is only clamped, not flushed) would stay where the instruction leaves a zero. MADD and MSUB may fold
++        // their product (what follows reads a denormal as zero), but the product itself is opaque then: 0 * 0 makes ACC - 0.
++        const std::string rs = vf0_operand(false) ? std::format("vopaque({})", ns) : ns, rb = vf0_operand(true) ? std::format("vopaque({})", nb) : nb;
+         switch (kind) {
+-        case Add: u.pre += constant_lanes ? std::format("const v4u uv = (v4u)((v4f){} + (v4f){}); ", ns, nb) : std::format("const v4u uv = vaddd({}, {}); ", ns, nb); break;
+-        case Sub: u.pre += constant_lanes ? std::format("const v4u uv = (v4u)((v4f){} - (v4f){}); ", ns, nb) : std::format("const v4u uv = vsubd({}, {}); ", ns, nb); break;
++        case Add: u.pre += constant_lanes ? std::format("const v4u uv = (v4u)((v4f){} + (v4f){}); ", rs, rb) : std::format("const v4u uv = vaddd({}, {}); ", ns, nb); break;
++        case Sub: u.pre += constant_lanes ? std::format("const v4u uv = (v4u)((v4f){} - (v4f){}); ", rs, rb) : std::format("const v4u uv = vsubd({}, {}); ", ns, nb); break;
+         case Mul:
+-        case Opmula: u.pre += constant_lanes ? std::format("const v4u uv = (v4u)((v4f){} * (v4f){}); ", ns, nb) : std::format("const v4u uv = vmuld({}, {}); ", ns, nb); break;
++        case Opmula: u.pre += constant_lanes ? std::format("const v4u uv = (v4u)((v4f){} * (v4f){}); ", rs, rb) : std::format("const v4u uv = vmuld({}, {}); ", ns, nb); break;
+         case Madd: u.pre += constant_lanes ? std::format("const v4u uv = vsumd(nacc, vopaque((v4u)((v4f){} * (v4f){}))); ", ns, nb) : std::format("const v4u uv = vmaddd(nacc, {}, {}); ", ns, nb); break;
+         default: u.pre += constant_lanes ? std::format("const v4u uv = vdiffd(nacc, vopaque((v4u)((v4f){} * (v4f){}))); ", ns, nb) : std::format("const v4u uv = vmsubd(nacc, {}, {}); ", ns, nb); break;
+         }
+@@ -1420,7 +1424,8 @@ namespace ps2::vurecomp {
+ // 22: VU1 programs count the rounds of their loops and give up after 1000000 like the interpreter (#177).
+ // 23: adds, subtracts and multiplies round toward zero as the console does (#128).
+ // 25: DIV inside a body that rounds toward zero is the processor's single-precision divide in line (vdivz), exact as vu::div.
+-const char *const kGeneratorVersion = "vurecomp 26w madd";
++// 26h: results come finished out of the arithmetic (rounding toward zero with flush to zero): no clean-up after it.
++const char *const kGeneratorVersion = "vurecomp 26h madd";
+ 
+ // The key a program is built and found under, worked out from its code: VU0 keeps program_key (the address counts), VU1 has program_key_moved
+ // (the same code at any address is one program). A recording of the old kind (VU1, its name holds a key that counted the address) is a
+diff --git a/runtime/include/ps2/vu_ops.hpp b/runtime/include/ps2/vu_ops.hpp
+index 0705e96..0b625bd 100644
+--- a/runtime/include/ps2/vu_ops.hpp
++++ b/runtime/include/ps2/vu_ops.hpp
+@@ -1407,7 +1407,7 @@ inline void efu(Vu0Regs &r, unsigned index, unsigned fs, unsigned fsf) {
+ //    constant vf00 and what comes from it alone (whole numbers). The same keeps the compiler from working out a sum or product of
+ //    constants with its own rounding (to nearest) instead of the body's (toward zero).
+ // Without SSE4.1 (and on other processors) nothing changes: the helpers below are the old eager ones and vflush does nothing.
+-#if defined(__SSE4_1__) && !defined(PS2_VU_NO_DAZ)
++#if defined(__SSE2__) && !defined(PS2_VU_NO_DAZ)
+ #define PS2_VU_DAZ 1
+ #else
+ #define PS2_VU_DAZ 0
+@@ -1436,7 +1436,8 @@ PS2_VU_INLINE void vhop(std::uint32_t &hop, std::uint32_t pc) { hop = pc; }
+ #define PS2_VU_BODY static __attribute__((noinline))
+ inline constexpr unsigned kMxcsrDaz = 0x0040u;
+ inline constexpr unsigned kMxcsrRoundZero = 0x6000u;  // rounding control 11: toward zero
+-inline constexpr unsigned kMxcsrVu = kMxcsrDaz | kMxcsrRoundZero;  // what a body runs with
++inline constexpr unsigned kMxcsrFlush = 0x8000u;      // a result below the smallest normal number becomes a zero with its sign
++inline constexpr unsigned kMxcsrVu = kMxcsrDaz | kMxcsrRoundZero | kMxcsrFlush;  // what a body runs with
+ PS2_VU_INLINE v4u vopaque(v4u x) {
+     __m128i t = (__m128i)x;
+     __asm__("" : "+x"(t));
+@@ -1445,8 +1446,13 @@ PS2_VU_INLINE v4u vopaque(v4u x) {
+ // An exponent of 255 (any mantissa) becomes the largest float with the same sign; everything else, denormals included, is left alone.
+ // Unsigned, only a negative number with exponent 255 is above 0xFF7FFFFF; signed, only a positive one is above 0x7F7FFFFF.
+ // vflush_value(vclamp(x)) is vfix(x) on every one of the 2^32 inputs (tests/test_vu_cleanup.cpp).
++// Without SSE4.1 there is no 32-bit integer minimum; vfix takes its place, which also zeroes the denormals this one leaves.
+ PS2_VU_INLINE v4u vclamp(v4u x) {
++#if !defined(__SSE4_1__)
++    return vfix(x);
++#else
+     return (v4u)_mm_min_epi32(_mm_min_epu32((__m128i)x, _mm_set1_epi32(static_cast<int>(0xFF7FFFFFu))), _mm_set1_epi32(0x7F7FFFFF));
++#endif
+ }
+ // The same for the result of an add, subtract or multiply, done with float instructions (MINPS, MAXPS), so that a result on its way
+ // from one float instruction to the next does not go through the integer side of the processor and back (a cycle each way on
+@@ -1467,7 +1473,7 @@ PS2_VU_INLINE v4u vflush_value(v4u x, v4u lanes) {
+     const __m128i tiny = _mm_cmpgt_epi32(_mm_set1_epi32(0x00800000), _mm_and_si128(xi, _mm_set1_epi32(0x7FFFFFFF)));
+     return (v4u)_mm_andnot_si128(_mm_and_si128(tiny, (__m128i)(lanes & 0x7FFFFFFFu)), xi);
+ }
+-PS2_VU_INLINE void vflush(Reg128 &r, v4u lanes) { vstore(r, vflush_value(vload(r), lanes)); }
++PS2_VU_INLINE void vflush(Reg128 &, v4u) {}  // the lanes named hold results (vresult): flushed already
+ // The second half done by the processor itself, where the generator knows the "denormals are zero" bit is set (`daz_in`): a
+ // multiply by one reads a denormal as the zero with its sign it stands for and gives that zero; every other number comes out as
+ // it went in (a multiply by one is exact, and the value is never a NaN or an infinity: the lanes flushed hold results of vclamp_result
+@@ -1475,12 +1481,20 @@ PS2_VU_INLINE void vflush(Reg128 &r, v4u lanes) { vstore(r, vflush_value(vload(r
+ // compiler would drop the multiply. vflush_mul_value(x, lanes) is vflush_value(x, lanes) on every input whose exponent is not 255,
+ // with the bit set (tests/test_vu_cleanup.cpp).
+ PS2_VU_INLINE v4u vflush_mul_value(v4u x, v4u lanes) { return vsel(x, (v4u)((v4f)x * (v4f)vopaque(vsplat(0x3F800000u))), lanes); }
+-PS2_VU_INLINE void vflushd(Reg128 &r, v4u lanes) { vstore(r, vflush_mul_value(vload(r), lanes)); }
++PS2_VU_INLINE void vflushd(Reg128 &, v4u) {}
+ PS2_VU_INLINE v4u vshadow(const Reg128 &r) { return vopaque(vclamp(vload(r))); }
+ PS2_VU_INLINE v4u vqd(std::uint32_t q) { return vopaque(vclamp(vsplat(q))); }
+-PS2_VU_INLINE v4u vaddd(v4u a, v4u b) { return vopaque(vclamp_result((v4f)a + (v4f)b)); }
+-PS2_VU_INLINE v4u vsubd(v4u a, v4u b) { return vopaque(vclamp_result((v4f)a - (v4f)b)); }
+-PS2_VU_INLINE v4u vmuld(v4u a, v4u b) { return vopaque(vclamp_result((v4f)a * (v4f)b)); }
++// With rounding toward zero and the flush bit the processor hands back a finished result, bit for bit what vfix makes of it:
++//  - Overflow. The operands are finite (vclamp, vfix or a result of these), and cutting a finite sum or product that is too large gives
++//    the largest float with its sign, never an infinity. So there is nothing for vclamp_result to do.
++//  - Underflow. x86 decides whether a result is tiny after rounding it to 24 bits without a lower limit for the exponent. Cutting never
++//    lifts a number to the smallest normal one, so "tiny" is exactly "exponent 0 after the cut", which vfix turns into a signed zero.
++//    With rounding to nearest the two differ just below the smallest normal number; that is why the bit was off before the bodies cut.
++// It also spares processors that finish a tiny product in slow microcode. tests/test_vu_cleanup.cpp compares every case.
++PS2_VU_INLINE v4u vresult(v4f x) { return (v4u)x; }
++PS2_VU_INLINE v4u vaddd(v4u a, v4u b) { return vopaque(vresult((v4f)a + (v4f)b)); }
++PS2_VU_INLINE v4u vsubd(v4u a, v4u b) { return vopaque(vresult((v4f)a - (v4f)b)); }
++PS2_VU_INLINE v4u vmuld(v4u a, v4u b) { return vopaque(vresult((v4f)a * (v4f)b)); }
+ // The sum of a MADD or MSUB as the console's adder gives it (fp::add), bit for bit. For two numbers of one sign the cut of the exact sum is
+ // the same. For a difference it is not: every second one would come out one step too small, and WRC: Rally Evolved lost a triangle of road
+ // that way.
+@@ -1494,10 +1508,10 @@ PS2_VU_INLINE v4u vkeep(v4u x, v4u y) {
+     const v4u k = vsel(c, x, vsplat(0x80000000u));
+     return vsel(x, (v4u)(((v4f)x + (v4f)k) - (v4f)k), (v4u)(__builtin_elementwise_abs((v4f)x) < __builtin_elementwise_abs((v4f)k)));
+ }
+-PS2_VU_INLINE v4u vsumd(v4u x, v4u y) { return vopaque(vclamp_result((v4f)vkeep(x, y) + (v4f)vkeep(y, x))); }
++PS2_VU_INLINE v4u vsumd(v4u x, v4u y) { return vopaque(vresult((v4f)vkeep(x, y) + (v4f)vkeep(y, x))); }
+ PS2_VU_INLINE v4u vdiffd(v4u x, v4u y) { return vsumd(x, y ^ 0x80000000u); }
+-PS2_VU_INLINE v4u vmaddd(v4u acc, v4u a, v4u b) { return vsumd(acc, vclamp_result((v4f)a * (v4f)b)); }
+-PS2_VU_INLINE v4u vmsubd(v4u acc, v4u a, v4u b) { return vdiffd(acc, vclamp_result((v4f)a * (v4f)b)); }
++PS2_VU_INLINE v4u vmaddd(v4u acc, v4u a, v4u b) { return vsumd(acc, vresult((v4f)a * (v4f)b)); }
++PS2_VU_INLINE v4u vmsubd(v4u acc, v4u a, v4u b) { return vdiffd(acc, vresult((v4f)a * (v4f)b)); }
+ // DIV in a body, at a pair where MXCSR is the body's for certain (the generator's `daz_in`): the processor's own single-precision
+ // divide, a few instructions in line instead of the call to vu::div (the biggest single piece of the vector-unit thread in the
+ // God of War fights: about 12 %). With the rounding toward zero, the quotient of two normal numbers comes out cut to 24 bits, as
+diff --git a/tests/test_vu_cleanup.cpp b/tests/test_vu_cleanup.cpp
+index 9b055ac..b8410fd 100644
+--- a/tests/test_vu_cleanup.cpp
++++ b/tests/test_vu_cleanup.cpp
+@@ -76,7 +76,6 @@ __attribute__((noinline)) void eager(const std::uint32_t *a, const std::uint32_t
+ // The late way, as the generated code does it. The caller has set "denormals are zero".
+ __attribute__((noinline)) void late(const std::uint32_t *a, const std::uint32_t *b, const std::uint32_t *c, Out *out, std::size_t quads) {
+     Reg128 ra, rb, rc;
+-    const v4u all = vsplat(0xFFFFFFFFu);
+     for (std::size_t i = 0; i < quads; ++i) {
+         std::memcpy(&ra, a + i * 4, 16);
+         std::memcpy(&rb, b + i * 4, 16);
+@@ -95,7 +94,7 @@ __attribute__((noinline)) void late(const std::uint32_t *a, const std::uint32_t
+         Out &o = out[i];
+         for (int k = 0; k < kResults; ++k) {
+             take_flags(o, k, v[k]);
+-            o.value[k] = vflush_value(v[k], all);
++            o.value[k] = v[k];  // as it leaves the processor: nothing cleans it any more
+         }
+     }
+ }
+@@ -106,7 +105,11 @@ int compare(const char *what, const std::vector<std::uint32_t> &a, const std::ve
+     {
+         // both inside VuDaz: the body of every compiled VU1 program with arithmetic cuts toward zero (issue #128), the old
+         // functions included (the build without SSE4.1); the operands of the old ones are clean, so "denormals are zero" changes nothing
++        // and without the flush bit, so that a tiny result reaches the old functions' own clean-up
+         VuDaz daz;
++#if PS2_VU_DAZ
++        _mm_setcsr(daz.csr | kMxcsrDaz | kMxcsrRoundZero);
++#endif
+         eager(a.data(), b.data(), c.data(), want.data(), quads);
+         (void)daz;
+     }
+@@ -252,9 +255,11 @@ int main() {
+             const v4u want = vfix_generic(v), clamped = vclamp(v);
+             if (!same(vflush_value(clamped, all), want)) ++wrong;
+ #if PS2_VU_DAZ
++#if defined(__SSE4_1__)
+             // the first half alone: only an exponent of 255 changes
+             const v4u high = (v4u)((v & 0x7F800000u) == 0x7F800000u);
+             if (!same(clamped, (want & high) | (v & ~high))) ++wrong;
++#endif
+             // the second half only touches the lanes it is told to
+             if (!same(vflush_value(clamped, none), clamped)) ++wrong;
+             if (!same(vflush_value(clamped, xz), (want & xz) | (clamped & ~xz))) ++wrong;
+diff --git a/tests/test_vu_round.cpp b/tests/test_vu_round.cpp
+index ec55da0..938960b 100644
+--- a/tests/test_vu_round.cpp
++++ b/tests/test_vu_round.cpp
+@@ -197,7 +197,7 @@ void check_guard(std::mt19937 &rng) {
+ // The thread's rounding mode, set for good: vcsr keeps the caller's MXCSR per thread (ps2/vu_ops.hpp), so it has to forget it.
+ void set_round(int mode) {
+     std::fesetround(mode);
+-#if defined(__SSE4_1__) && !defined(PS2_VU_NO_DAZ)
++#if PS2_VU_DAZ
+     t_vu_csr = 0;
+ #endif
+ }
+@@ -273,8 +273,8 @@ void check_loi() {
+ }  // namespace
+ 
+ int main() {
+-#if defined(__SSE4_1__) && !defined(PS2_VU_NO_DAZ)
+-    std::printf("VuDaz sets MXCSR (SSE4.1)\n");
++#if PS2_VU_DAZ
++    std::printf("VuDaz sets MXCSR\n");
+ #else
+     std::printf("VuDaz sets the rounding with fesetround (no SSE4.1)\n");
+ #endif

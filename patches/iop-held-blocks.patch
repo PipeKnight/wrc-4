@@ -1,0 +1,323 @@
+Run blocks on the I/O processor while a thread switch waits for CpuResumeIntr
+
+A sound driver can do most of its work with interrupts switched off. If a more important thread becomes ready meanwhile, the switch
+has to wait, and until then the interpreter left after every single instruction, with a whole round through the event queue each time.
+Now blocks run in this state, too, up to the next event. An instruction that can look at the time, reach the hardware or call the
+kernel still runs alone, after the instructions before it have been counted. PS2_IOP_HOLD_BLOCKS=0 takes one instruction at a time.
+In one game's race this state covered about 16,000 instructions a picture.
+Test: ps2iopheldtest compares both ways.
+
+By PipeKnight, from Racing Battle (501ac6f). No game code is in this patch.
+
+diff --git a/CMakeLists.txt b/CMakeLists.txt
+index cabc5a8..83db47a 100644
+--- a/CMakeLists.txt
++++ b/CMakeLists.txt
+@@ -412,6 +412,13 @@ if(NOT EMSCRIPTEN)
+     if(WIN32)
+         target_link_libraries(ps2discinputtest PRIVATE synchronization)
+     endif()
++    # an IOP thread with interrupts off runs in blocks while a thread switch waits, and nothing shows it, no game needed: ninja ps2iopheldtest
++    add_executable(ps2iopheldtest EXCLUDE_FROM_ALL tests/iop_held.cpp)
++    target_include_directories(ps2iopheldtest PRIVATE runtime/src)
++    target_link_libraries(ps2iopheldtest PRIVATE ps2runtime)
++    if(WIN32)
++        target_link_libraries(ps2iopheldtest PRIVATE synchronization)
++    endif()
+     # bad guest pointers and sizes at the IOP's libraries and the SIF cut or refused, no game needed: ninja ps2iopboundstest
+     add_executable(ps2iopboundstest EXCLUDE_FROM_ALL tests/iop_bounds.cpp)
+     target_include_directories(ps2iopboundstest PRIVATE runtime/src)
+diff --git a/runtime/src/iop/cpu.cpp b/runtime/src/iop/cpu.cpp
+index e4ee15e..42f2474 100644
+--- a/runtime/src/iop/cpu.cpp
++++ b/runtime/src/iop/cpu.cpp
+@@ -253,7 +253,10 @@ inline bool block_valid(std::uint32_t at) {
+ // next operation's code, which the processor's branch prediction follows far better than one shared switch. The program counter,
+ // the next one and the budget live in locals; they are written back to the Cpu before every call that could look at them or change
+ // them (system call, HLE function, COP0 status, hardware load or store, a fault) and read back after it, and on every way out.
+-void execute(Cpu &c, std::int64_t &budget_out) {
++// held: a thread switch is wanted, but the thread has interrupts switched off, so that it cannot happen yet (see run()). The one-by-one
++// loop leaves after each instruction then. Blocks need not: nothing in them can end this state, look at the time or change what is due.
++// An instruction that could is run alone, after the instructions before it have been counted.
++void execute(Cpu &c, std::int64_t &budget_out, bool held) {
+     static const bool probing = load_probes();
+     // PS2_IOP_BLOCKS=0: every instruction one by one, as before the blocks (to compare); PS2_IOP_PROBE needs that too
+     static const bool blocks = !probing && !(std::getenv("PS2_IOP_BLOCKS") && std::getenv("PS2_IOP_BLOCKS")[0] == '0');
+@@ -288,6 +291,7 @@ void execute(Cpu &c, std::int64_t &budget_out) {
+     const char *const block_code = static_cast<const char *>(kBlockCode[0]);
+     ++g_epoch;  // anything may have written RAM since the last call
+     std::int64_t budget = budget_out;
++    const std::int64_t given = budget;
+     std::uint32_t next = c.pc, after = c.npc;  // c.pc and c.npc
+     std::uint32_t *const r = c.r;
+     std::uint32_t pc, w, rs, rt, rd;
+@@ -380,6 +384,7 @@ void execute(Cpu &c, std::int64_t &budget_out) {
+     } while (0)
+ 
+     // the first instruction runs one by one: the switch may be wanted already, and the loop leaves after one instruction then
++    if (held && blocks && after == next + 4) goto block;
+     goto step;
+ 
+ block: {
+@@ -417,6 +422,7 @@ enter: {
+     goto *(block_code + e->code);
+ }
+ step:
++    if (held && budget != given) LEAVE();
+     STEP();
+ 
+ // fields of the running block operation's word
+@@ -439,6 +445,10 @@ step:
+         next = e->idx + 1u == bn ? bnext : pc + 4;                                                                               \
+         after = next + 4;                                                                                                        \
+         budget += bn - (e->idx + 1u);                                                                                            \
++        if (held && budget + 1 != given) { /* what came before has to be counted first: leave in front of this instruction */    \
++            ++budget, after = next, next = pc;                                                                                   \
++            LEAVE();                                                                                                             \
++        }                                                                                                                        \
+         w = e->w, rs = (w >> 21) & 31u, rt = (w >> 16) & 31u, rd = (w >> 11) & 31u;                                             \
+         goto op;                                                                                                                 \
+     } while (0)
+@@ -737,4 +747,6 @@ op_bad:
+ #undef BRANCH_IF
+ }
+ 
++void execute(Cpu &c, std::int64_t &budget) { execute(c, budget, false); }
++
+ }
+diff --git a/runtime/src/iop/kernel.cpp b/runtime/src/iop/kernel.cpp
+index d603c52..84cc1fe 100644
+--- a/runtime/src/iop/kernel.cpp
++++ b/runtime/src/iop/kernel.cpp
+@@ -10,6 +10,7 @@
+ 
+ #include <algorithm>
+ #include <cstdio>
++#include <cstdlib>
+ #include <deque>
+ #include <map>
+ #include <memory>
+@@ -20,6 +21,7 @@
+ namespace ps2::iop {
+ 
+ void execute(Cpu &c, std::int64_t &budget);
++void execute(Cpu &c, std::int64_t &budget, bool held);
+ 
+ namespace kernel {
+ 
+@@ -37,6 +39,8 @@ constexpr std::uint32_t kUserBase = 0x00020000u;
+ constexpr std::uint32_t kInterruptStack = 0x0001F000u;
+ constexpr int kDefaultModulePriority = 8;
+ constexpr std::int64_t kSlice = 512;
++// PS2_IOP_HOLD_BLOCKS=0: one instruction at a time while a wanted thread switch cannot happen, as before (to compare)
++bool g_hold_blocks = !(std::getenv("PS2_IOP_HOLD_BLOCKS") && std::getenv("PS2_IOP_HOLD_BLOCKS")[0] == '0');
+ 
+ struct HleEntry {
+     std::string library;
+@@ -575,6 +579,7 @@ void release_interrupt(unsigned line) { g_interrupts.erase(line); }
+ void enable_interrupt(unsigned line, bool enabled) { hw::set_interrupt_mask(line, enabled); }
+ 
+ void interrupt_state(bool suspended) { g_suspended = suspended; }
++void hold_blocks(bool on) { g_hold_blocks = on; }
+ bool interrupts_suspended() { return g_suspended; }
+ 
+ void deliver_interrupts() {
+@@ -697,6 +702,7 @@ void run(std::uint64_t ee_cycles) {
+             if (due.job.kind) g_jobs[due.job.kind](due.job);
+             else due.action();
+         }
++        const std::uint64_t next_due = g_events.empty() ? g_target : g_events.top().at;  // the first event that is not due yet
+         for (Event &e : deferred) g_events.push(std::move(e));
+         if (deliverable) {
+             deliver_interrupts();
+@@ -711,11 +717,17 @@ void run(std::uint64_t ee_cycles) {
+         std::int64_t budget = static_cast<std::int64_t>(std::min<std::uint64_t>(kSlice, g_target - g_now));
+         if (!g_events.empty() && g_events.top().at > g_now)
+             budget = std::min<std::int64_t>(budget, static_cast<std::int64_t>(g_events.top().at - g_now));
++        // A switch is wanted while the thread has interrupts switched off: some sound drivers do most of their work like that, and going
++        // round here for every instruction costs more than the instructions. The time up to the next event may pass in one go; nothing
++        // due may be passed over, also not behind software events that wait for CpuResumeIntr.
++        const Thread *thread = current();
++        const bool held = g_hold_blocks && g_switch && g_suspended && thread && thread->status == kRun;
++        if (held) budget = std::min<std::int64_t>(budget, static_cast<std::int64_t>(std::max(next_due, g_now + 1) - g_now));
+         if (budget <= 0) budget = 1;
+         const std::int64_t given = budget;
+         {
+             const cost::Timer exec_time(cost::kIopExec);
+-            execute(g_cpu, budget);
++            execute(g_cpu, budget, held);
+         }
+         if (cost::on()) cost::g_exec_cycles += static_cast<std::uint64_t>(given - std::max<std::int64_t>(0, budget));
+         g_now += static_cast<std::uint64_t>(std::max<std::int64_t>(1, given - std::max<std::int64_t>(0, budget)));
+diff --git a/runtime/src/iop/kernel.hpp b/runtime/src/iop/kernel.hpp
+index eaec577..d31b223 100644
+--- a/runtime/src/iop/kernel.hpp
++++ b/runtime/src/iop/kernel.hpp
+@@ -122,6 +122,7 @@ void release_interrupt(unsigned line);
+ void enable_interrupt(unsigned line, bool enabled);
+ void interrupt_state(bool suspended);
+ bool interrupts_suspended();
++void hold_blocks(bool on);  // for the test that compares both ways (run() in kernel.cpp)
+ void deliver_interrupts();
+ 
+ void install_libraries();
+diff --git a/tests/iop_held.cpp b/tests/iop_held.cpp
+new file mode 100644
+index 0000000..972e4ea
+--- /dev/null
++++ b/tests/iop_held.cpp
+@@ -0,0 +1,154 @@
++// No game data: a thread that has interrupts switched off while a thread switch is wanted runs in blocks (runtime/src/iop/kernel.cpp, run)
++// and not one instruction at a time. Nothing may show it. Random programs switch interrupts off and on, wake a more important thread,
++// read the time from a counter, also in delay slots and loops, and change their own code, while events of both kinds fall due: those that
++// come at once (the sound chip's and the DMA's) and those that wait for CpuResumeIntr. Every program runs both ways in the same random
++// slices. After each slice the registers, all of the RAM in use, the time and the number of thread switches have to be the same.
++// Build and run: ninja ps2iopheldtest && build/<dir>/ps2iopheldtest
++#include "iop/iop.hpp"
++#include "iop/kernel.hpp"
++
++#include <cstdint>
++#include <cstdio>
++#include <cstring>
++#include <random>
++#include <vector>
++
++namespace {
++namespace iop = ps2::iop;
++namespace kernel = ps2::iop::kernel;
++using u32 = std::uint32_t;
++
++constexpr u32 kData = 0x00100000u, kCode = 0x00101000u, kOther = 0x00105000u, kLog = 0x00106000u, kEnd = 0x0010B000u;
++constexpr unsigned kS5 = 21, kS6 = 22, kS7 = 23, kT8 = 24;
++
++long g_off = 0, g_late = 0, g_at_once = 0;  // what the programs did, once per way
++int g_other = 0;
++
++u32 imm(u32 op, unsigned rs, unsigned rt, u32 i) { return op << 26 | rs << 21 | rt << 16 | (i & 0xFFFFu); }
++
++// The next place in the log: what happened and when.
++void note(u32 what) {
++    const u32 at = iop::ram32(kLog), next = at < 0x3FF0u ? at + 8 : 0;
++    iop::set_ram32(kLog + 8 + at, what);
++    iop::set_ram32(kLog + 12 + at, static_cast<u32>(kernel::now()));
++    iop::set_ram32(kLog, next);
++}
++
++void program(std::mt19937 &rng, u32 off, u32 on, u32 wake, u32 sleep) {
++    const auto rnd = [&](u32 n) { return static_cast<u32>(rng() % n); };
++    std::vector<u32> w;
++    const auto reg = [&] { return 8 + rnd(8); };
++    const auto plain = [&]() -> u32 {
++        switch (rnd(9)) {
++        case 0: return imm(9, reg(), reg(), rng());                                                // addiu
++        case 1: return reg() << 21 | reg() << 16 | reg() << 11 | (rnd(2) ? 0x21u : 0x23u);        // addu, subu
++        case 2: return reg() << 21 | reg() << 16 | reg() << 11 | (0x24u + rnd(4));                // and, or, xor, nor
++        case 3: return reg() << 16 | reg() << 11 | rnd(32) << 6 | (rnd(2) ? 0u : 2u);             // sll, srl
++        case 4: return imm(35, kS7, reg(), rnd(256) * 4);                                         // lw
++        case 5: return imm(rnd(2) ? 36 : 33, kS7, reg(), rnd(512) * 2);                           // lbu, lh
++        case 6: return imm(43, kS7, reg(), rnd(256) * 4);                                         // sw
++        case 7: return imm(rnd(2) ? 40 : 41, kS7, reg(), rnd(512) * 2);                           // sb, sh
++        default: return imm(35, kS5, reg(), 0);                                                   // lw: the time
++        }
++    };
++    const auto call = [&](u32 stub) { w.push_back(3u << 26 | stub >> 2), w.push_back(plain()); };
++    w.push_back(imm(15, 0, kS5, 0xBF80)), w.push_back(imm(13, kS5, kS5, 0x1100));
++    w.push_back(imm(15, 0, kS6, kCode >> 16)), w.push_back(imm(13, kS6, kS6, kCode)), w.push_back(imm(15, 0, kS7, kData >> 16));
++    const std::size_t top = w.size();
++    for (int part = 0; part < 60; ++part) {
++        switch (rnd(12)) {
++        case 0: case 1: call(off); break;
++        case 2: call(on); break;
++        case 3: case 4: call(wake); break;
++        case 5: {  // a loop
++            w.push_back(imm(9, 0, kT8, 1 + rnd(30)));
++            const std::size_t back = w.size();
++            for (u32 n = 1 + rnd(12); n; --n) w.push_back(plain());
++            w.push_back(imm(9, kT8, kT8, 0xFFFFu));
++            w.push_back(imm(5, kT8, 0, static_cast<u32>(back - w.size() - 1))), w.push_back(plain());
++            break;
++        }
++        case 6: {  // a branch over some instructions
++            const u32 over = 1 + rnd(5);
++            w.push_back(imm(4 + rnd(2), reg(), reg(), over + 1));
++            for (u32 n = over + 1; n; --n) w.push_back(plain());
++            break;
++        }
++        case 7: {  // a new instruction, a few places further on
++            const u32 word = plain(), place = static_cast<u32>(w.size()) + 3 + rnd(6);
++            w.push_back(imm(15, 0, 25, word >> 16)), w.push_back(imm(13, 25, 25, word)), w.push_back(imm(43, kS6, 25, place * 4));
++            for (int n = 0; n < 8; ++n) w.push_back(plain());
++            break;
++        }
++        default:
++            for (u32 n = 1 + rnd(20); n; --n) w.push_back(plain());
++        }
++    }
++    call(on);
++    w.push_back(2u << 26 | (kCode + static_cast<u32>(top) * 4) >> 2), w.push_back(0);
++    for (std::size_t i = 0; i < w.size(); ++i) iop::set_ram32(kCode + static_cast<u32>(i) * 4, w[i]);
++    const u32 other[] = {imm(9, 16, 16, 1), 3u << 26 | sleep >> 2, 0, 2u << 26 | kOther >> 2, imm(43, kS7, 16, 0)};
++    for (u32 i = 0; i < 5; ++i) iop::set_ram32(kOther + 8 + i * 4, other[i]);
++    iop::set_ram32(kOther, imm(15, 0, kS7, kData >> 16)), iop::set_ram32(kOther + 4, 0);
++}
++
++std::uint64_t play(u32 seed, bool blocks, std::vector<std::uint64_t> &seen) {
++    std::mt19937 rng(seed);
++    const auto rnd = [&](u32 n) { return static_cast<u32>(rng() % n); };
++    kernel::hold_blocks(blocks);
++    iop::reset();
++    std::memset(iop::g_ram + kData, 0, kEnd - kData);
++    for (u32 i = 0; i < 256; ++i) iop::set_ram32(kData + i * 4, static_cast<u32>(rng()));
++    const u32 off = kernel::hle_stub([](iop::Cpu &) { ++g_off, kernel::interrupt_state(true); });
++    const u32 on = kernel::hle_stub([](iop::Cpu &) { kernel::interrupt_state(false); });
++    const u32 wake = kernel::hle_stub([](iop::Cpu &) { if (auto *t = kernel::thread(g_other)) kernel::wake(*t, 0); });
++    const u32 sleep = kernel::hle_stub([](iop::Cpu &c) { note(1), kernel::block(c, kernel::kWaitSleep, 0); });
++    program(rng, off, on, wake, sleep);
++    kernel::register_job(kernel::kJobDmaDone, [](const kernel::Job &j) { g_at_once += kernel::interrupts_suspended(), note(0x100u + j.a); });
++    kernel::start_thread(kernel::create_thread(kCode, 0x400, 40, 0, 0, 0), 0);
++    kernel::start_thread(g_other = kernel::create_thread(kOther, 0x400, 20, 0, 0, 0), 0);
++    std::uint64_t instructions = 0;
++    const std::uint64_t switches = kernel::switch_count();
++    for (int slice = 0; slice < 40; ++slice) {
++        for (u32 n = rnd(4); n; --n) {
++            const std::uint64_t at = kernel::now() + rnd(900);
++            if (rnd(2)) kernel::schedule(at, kernel::Job{kernel::kJobDmaDone, rnd(256)});
++            else kernel::schedule(at, [] { ++g_late, note(2), kernel::wake(*kernel::thread(g_other), 0); });
++        }
++        const std::uint64_t before = kernel::now();
++        iop::run(8u * (1 + rnd(rnd(3) ? 3000 : 20)));  // whole cycles: eighths are kept over a reset
++        instructions += kernel::now() - before;
++        std::uint64_t h = 1469598103934665603ull;
++        const auto mix = [&](std::uint64_t v) { h = (h ^ v) * 1099511628211ull; h ^= h >> 29; };
++        for (const u32 r : iop::g_cpu.r) mix(r);
++        mix(iop::g_cpu.pc), mix(iop::g_cpu.npc), mix(iop::g_cpu.hi), mix(iop::g_cpu.lo);
++        mix(kernel::now()), mix(kernel::switch_count() - switches), mix(kernel::interrupts_suspended()), mix(kernel::switch_pending());
++        for (u32 a = kData; a < kEnd; a += 4) mix(iop::ram32(a));
++        seen.push_back(h);
++    }
++    return instructions;
++}
++}
++
++int main() {
++    int failed = 0;
++    std::uint64_t instructions = 0;
++    constexpr u32 kPrograms = 150;
++    for (u32 seed = 1; seed <= kPrograms && failed < 5; ++seed) {
++        std::vector<std::uint64_t> one, again, block;
++        play(seed, false, one);
++        if (seed % 40 == 0) {
++            play(seed, false, again);
++            if (again != one) ++failed, std::fprintf(stderr, "FAIL: program %u does not even repeat itself\n", seed);
++        }
++        instructions += play(seed, true, block);
++        std::size_t at = 0;
++        while (at < one.size() && one[at] == block[at]) ++at;
++        if (at == one.size()) continue;
++        ++failed;
++        std::fprintf(stderr, "FAIL: program %u differs from slice %zu on\n", seed, at);
++    }
++    std::printf("iop held: %u programs, %llu cycles, interrupts off %ld times, %ld events at once meanwhile, %ld that wait: %s\n", kPrograms,
++                static_cast<unsigned long long>(instructions), g_off, g_at_once, g_late, failed ? "FAIL" : "all the same");
++    return failed ? 1 : 0;
++}

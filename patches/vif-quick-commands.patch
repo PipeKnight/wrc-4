@@ -1,0 +1,357 @@
+Read the most frequent VIF commands on a short way
+
+A game's lists hold many NOPs that fill up quadwords, and STCYCLs. With the vector thread on, the emulation thread also reads VIF1's whole
+list, only to follow it, and steps over the data of every UNPACK. All of them went the long way through the length calculation, the dispatch and
+its checks. Now a row of NOPs is read in one go, and STCYCL and the UNPACKs that are only stepped over are done in place. Registers, the
+history for the log, the counters and the moment a held back program starts stay the same. PS2_VIF_QUICK=0 switches it off.
+Test: ps2vifquicktest compares both ways.
+
+By PipeKnight, from Racing Battle (94c4442); fitted to this order of patches in my port of the first WRC. No game code is in this patch.
+
+diff --git a/CMakeLists.txt b/CMakeLists.txt
+index 744492f..cabc5a8 100644
+--- a/CMakeLists.txt
++++ b/CMakeLists.txt
+@@ -722,6 +722,13 @@ if(NOT EMSCRIPTEN)
+     if(WIN32)
+         target_link_libraries(ps2vifunpacktest PRIVATE synchronization)
+     endif()
++    # the short ways for frequent VIF commands leave everything as the long way does, with and without the vector thread, no game needed: ninja ps2vifquicktest
++    add_executable(ps2vifquicktest EXCLUDE_FROM_ALL tests/vif_quick.cpp)
++    target_include_directories(ps2vifquicktest PRIVATE runtime/src)
++    target_link_libraries(ps2vifquicktest PRIVATE ps2runtime)
++    if(WIN32)
++        target_link_libraries(ps2vifquicktest PRIVATE synchronization)
++    endif()
+     # an XGKICK packet without an end does not swallow the next kick's packet (public issue 69), no game needed: ninja ps2gifrunawaytest
+     add_executable(ps2gifrunawaytest EXCLUDE_FROM_ALL tests/gif_runaway.cpp)
+     target_include_directories(ps2gifrunawaytest PRIVATE runtime/src)
+diff --git a/runtime/src/vif.cpp b/runtime/src/vif.cpp
+index 9919165..c0c318b 100644
+--- a/runtime/src/vif.cpp
++++ b/runtime/src/vif.cpp
+@@ -53,6 +53,16 @@ bool defer_enabled() {
+     return on;
+ }
+ std::uint64_t g_commands[2][128];
++// The short ways of run() for the most frequent commands. PS2_VIF_QUICK=0 takes the long way for every command, to compare; so does the
++// trace of the commands, which prints on the long way.
++bool g_quick = true;
++bool quick_allowed() {
++    static const bool on = [] {
++        const char *e = std::getenv("PS2_VIF_QUICK");
++        return !(e && e[0] == '0') && !std::getenv("PS2_TRACE_VIF1");
++    }();
++    return on && g_quick;
++}
+ std::uint8_t g_dry_run[16384];
+ 
+ bool on_vu_thread() { return gs::queue::role() == gs::queue::Role::Vu; }
+@@ -632,9 +642,49 @@ std::size_t run(int unit, const std::uint32_t *words, std::size_t count, std::ui
+     const Ctx c{side ? g_vu_side : g_units[unit], vu_thread, unit == 1 && gs::queue::vu_active() && !vu_thread};
+     Unit &u = c.u;
+     History &h = g_hist[side ? 2 : unit];
++    const bool quick = quick_allowed();
+     std::size_t pos = 0;
+     while (pos < count && !u.stalled) {
+         const std::uint32_t cmd = words[pos];
++        // Most commands of a list are NOPs that fill up quadwords, STCYCLs and, on the emulation thread, UNPACKs that are only stepped over.
++        // They do here exactly what execute() does with them. The comparisons take the interrupt bit along, so a command that has it goes
++        // the long way.
++        if (quick) {
++            const std::uint32_t op = cmd >> 24;
++            if (op == 0x00) {
++                std::size_t end = pos + 1;
++                while (end < count && !(words[end] >> 24)) ++end;
++                const std::size_t n = end - pos;
++                h.head += static_cast<std::uint32_t>(n);
++                for (std::size_t i = std::min<std::size_t>(n, 8); i >= 1; --i) h.last[(h.head - i) & 7u] = {words[end - i], 0, base + end - i};
++                u.code = words[end - 1];
++                if (!vu_thread) g_commands[unit][0] += n;
++                pos = end;
++                continue;
++            }
++            if (op == 0x01) {
++                h.last[h.head++ & 7u] = {cmd, 0, base + pos};
++                u.code = cmd;
++                if (!vu_thread) ++g_commands[unit][1];
++                u.cycle = cmd & 0xFFFFu;
++                if (unit == 1 && u.vu_pending && (u.cycle & 0xFFu) <= write_length(u)) flush_vu(1);
++                ++pos;
++                continue;
++            }
++            if (c.dry && (op & 0xE0u) == 0x60u && u.mode < 2) {
++                const std::uint32_t num = (cmd >> 16) & 0xFFu, need = unpack_words(cmd, u, num ? num : 256u);
++                if (need < count - pos) {
++                    h.last[h.head++ & 7u] = {cmd, need, base + pos};
++                    // a program held back starts here unless this UNPACK fills the other buffer; the vector thread runs it, not this one
++                    if (u.vu_pending && !((u.cycle & 0xFFu) > write_length(u) && ((cmd >> 15) & 1u) && u.ofst != 0)) u.vu_pending = false;
++                    u.code = cmd;
++                    ++g_commands[unit][op];
++                    u.num = 0;
++                    pos += 1 + static_cast<std::size_t>(need);
++                    continue;
++                }
++            }
++        }
+         const std::size_t start = pos + 1;
+         const std::uint32_t need = data_words(cmd, u);
+         if (start + need > count) {
+@@ -703,6 +753,8 @@ void reset_vu_side() {
+     g_hist[2] = History{};
+ }
+ 
++void quick(bool on) { g_quick = on; }
++
+ std::uint32_t itop(int unit) { return g_units[unit].itop; }
+ 
+ bool lost_stream(int unit) { return g_hist[hist_index(unit)].lost; }
+diff --git a/runtime/src/vif.hpp b/runtime/src/vif.hpp
+index 01e7698..68f3588 100644
+--- a/runtime/src/vif.hpp
++++ b/runtime/src/vif.hpp
+@@ -15,6 +15,8 @@ void state(ps2::state::Stream &s);
+ 
+ void reset();
+ void reset_vu_side();
++// The short ways for frequent commands, on by default; for the test that compares them with the long way.
++void quick(bool on);
+ // The ITOP VU0 sees (XITOP): the one VIF0 latched at its last MSCAL. VU0 has its own, apart from VU1's TOP and ITOP.
+ std::uint32_t itop(int unit);
+ // The unit met a word that is no command since its last reset: what follows is other data read as commands, so the programs it starts
+diff --git a/tests/vif_quick.cpp b/tests/vif_quick.cpp
+new file mode 100644
+index 0000000..764f697
+--- /dev/null
++++ b/tests/vif_quick.cpp
+@@ -0,0 +1,230 @@
++// No game data: random VIF command lists, whole and cut into pieces, go through the VIF twice, with the short ways for frequent commands
++// (vif.cpp, run) and without them. After every piece the registers, what waits in the unit and how many programs have run have to be the
++// same, and at the end of a list the whole state and the vector unit's memory. First on one thread, then with the vector thread on, where
++// the emulation thread only follows VIF1.
++// Build and run: ninja ps2vifquicktest && build/<dir>/ps2vifquicktest
++#include "hw.hpp"
++#include "vif.hpp"
++#include "vu_micro.hpp"
++#include "gs/queue.hpp"
++
++#include "ps2/state.hpp"
++#include "ps2/system.hpp"
++#include "ps2/vu_ops.hpp"
++
++#include <algorithm>
++#include <atomic>
++#include <chrono>
++#include <cstdint>
++#include <cstdio>
++#include <cstdlib>
++#include <cstring>
++#include <random>
++#include <thread>
++#include <vector>
++
++namespace {
++
++using Words = std::vector<std::uint32_t>;
++
++struct List {
++    Words words;
++    std::vector<std::size_t> cuts;  // ends of the pieces
++};
++
++// Where the test stands, for the clock that ends it (watch).
++const char *const kSteps[] = {"wait for the vector thread at the start", "reset", "hand over a piece", "read the registers", "go on behind an interrupt bit",
++                              "wait for the vector thread at the end", "write the state", "last wait for the vector thread"};
++std::atomic<int> g_part{0}, g_round{0}, g_piece{0}, g_step{0}, g_way{0};
++std::atomic<long> g_part_start{0};
++long now_ms() {
++    using namespace std::chrono;
++    return static_cast<long>(duration_cast<milliseconds>(steady_clock::now().time_since_epoch()).count());
++}
++
++// Ends the test when one part takes longer than three minutes, and says where it stands. PS2_TEST_LIMIT=<seconds> sets another limit.
++void watch() {
++    const char *e = std::getenv("PS2_TEST_LIMIT");
++    const long limit = 1000L * (e ? std::atol(e) : 180);
++    int last[4] = {-1, -1, -1, -1};
++    long since = now_ms();
++    for (;;) {
++        std::this_thread::sleep_for(std::chrono::milliseconds(100));
++        const int here[4] = {g_part, g_round, g_way, g_piece};
++        if (!std::equal(here, here + 4, last)) std::copy(here, here + 4, last), since = now_ms();
++        if (now_ms() - g_part_start < limit) continue;
++        std::printf("STOPPED after %ld s: part %d, list %d, %s way, piece %d, step \"%s\"; no progress for %ld ms; the vector thread's queue is %s\n", limit / 1000, here[0], here[1],
++                    here[2] ? "short" : "long", here[3], kSteps[g_step], now_ms() - since, ps2::gs::queue::vu().empty() ? "empty" : "not empty");
++        std::fflush(stdout);
++        ::_Exit(2);
++    }
++}
++
++long g_nops = 0, g_unpacks = 0, g_stalls = 0, g_starts = 0;
++
++List make(std::mt19937 &rng, int unit) {
++    const auto rnd = [&](std::uint32_t n) { return static_cast<std::uint32_t>(rng() % n); };
++    List list;
++    Words &w = list.words;
++    std::uint32_t cycle = 0;
++    const int length = 1 + static_cast<int>(rnd(40));
++    for (int k = 0; k < length; ++k) {
++        const std::uint32_t bit = rnd(60) == 0 ? 0x80000000u : 0u;  // the interrupt bit: the unit stalls
++        switch (rnd(16)) {
++        case 0: case 1: case 2: case 3:
++            for (std::uint32_t n = 1 + (rnd(6) ? rnd(3) : rnd(30)); n; --n, ++g_nops) w.push_back(rnd(8) ? 0u : rng() & 0xFFFFFFu);
++            if (bit) w.push_back(bit);
++            break;
++        case 4: case 5: {
++            const std::uint32_t cl = rnd(5), wl = rnd(4) ? std::min(cl, 1 + rnd(4)) : rnd(5);
++            cycle = cl | (wl << 8);
++            w.push_back(bit | 0x01000000u | cycle);
++            break;
++        }
++        case 6: w.push_back(bit | 0x05000000u | (rnd(3) ? 0u : rnd(4))); break;
++        case 7: w.push_back(bit | 0x02000000u | (rnd(3) ? 0x100u : 0u)); break;
++        case 8: w.push_back(bit | 0x03000000u | rnd(0x200)); break;
++        case 9: w.push_back(bit | (rnd(2) ? 0x04000000u : 0x07000000u) | rnd(0x400)); break;
++        case 10: w.push_back(bit | (rnd(2) ? 0x14000000u : 0x15000000u)); ++g_starts; break;
++        case 11: w.push_back(bit | (rnd(2) ? 0x10000000u : 0x11000000u)); break;
++        case 12:
++            w.push_back(bit | (rnd(2) ? 0x30000000u : 0x31000000u));
++            for (int i = 0; i < 4; ++i) w.push_back(static_cast<std::uint32_t>(rng()));
++            break;
++        default: {
++            const std::uint32_t vn = rnd(4), vl = rnd(4), num = rnd(30) == 0 ? 0u : 1u + rnd(20), n = num ? num : 256u;
++            const std::uint32_t op = 0x60u | (rnd(4) ? 0u : 0x10u) | (vn << 2) | vl;
++            w.push_back(bit | (op << 24) | (num << 16) | (rnd(2) << 15) | (rnd(2) << 14) | rnd(0x400));
++            std::uint32_t wl = (cycle >> 8) & 0xFFu, cl = cycle & 0xFFu;
++            if (!wl) wl = 256;
++            if (!cycle) cl = wl;
++            const std::uint32_t data = wl > cl ? (n / wl) * cl + std::min(n % wl, cl) : n;
++            const std::uint32_t bits = vn == 3 && vl == 3 ? 16u : (vn + 1) * (vl == 0 ? 32u : vl == 2 ? 8u : 16u);
++            for (std::uint32_t i = (data * bits + 31) / 32; i; --i) w.push_back(static_cast<std::uint32_t>(rng()));
++            ++g_unpacks;
++        }
++        }
++        if (unit == 1 && rnd(3) == 0) list.cuts.push_back(w.size());  // between two commands, as DMA tags do
++    }
++    for (std::uint32_t n = rnd(4); n; --n) list.cuts.push_back(rnd(static_cast<std::uint32_t>(w.size())) + 1);  // anywhere
++    list.cuts.push_back(w.size());
++    std::sort(list.cuts.begin(), list.cuts.end());
++    list.cuts.erase(std::unique(list.cuts.begin(), list.cuts.end()), list.cuts.end());
++    return list;
++}
++
++// Everything that can be seen from outside, in one row of numbers.
++std::vector<std::uint8_t> play(const List &list, int unit, bool quick, bool threads) {
++    g_way = quick, g_piece = 0, g_step = 0;
++    if (threads) ps2::drain_vu_thread();
++    g_step = 1;
++    ps2::vif::quick(quick);
++    ps2::vif::reset();
++    ps2::vif::reset_vu_side();
++    ps2::vu::set_tops(0, 0);
++    std::uint8_t *mem = unit ? ps2::g_vu1_mem : ps2::g_vu0_mem;
++    const std::size_t size = unit ? 16384 : 4096;
++    std::memset(mem, 0x5A, size);
++    ps2::state::Writer seen;
++    const auto note = [&](std::uint32_t v) { seen.pod(v); };
++    const std::uint64_t calls = ps2::vu::interpreted_calls();
++    std::size_t at = 0;
++    for (const std::size_t end : list.cuts) {
++        g_step = 2;
++        ps2::vif::transfer_words(unit, list.words.data() + at, static_cast<std::uint32_t>(end - at));
++        at = end;
++        g_step = 3;
++        for (const std::uint32_t reg : {0x00u, 0x20u, 0x30u, 0x40u, 0x50u, 0x60u, 0x70u, 0x80u, 0x90u, 0xA0u, 0xB0u, 0xC0u, 0xD0u, 0xE0u, 0x100u, 0x110u, 0x120u, 0x130u})
++            note(ps2::vif::read(unit, reg));
++        note(ps2::vif::stalled(unit));
++        if (!threads) {
++            note(static_cast<std::uint32_t>(ps2::vu::interpreted_calls() - calls));
++            note(ps2::vu::itop());
++        }
++        g_step = 4;
++        for (int i = 0; i < 50 && (ps2::vif::read(unit, 0x00) & 0x400u); ++i) {  // go on behind an interrupt bit
++            if (quick) ++g_stalls;
++            ps2::vif::write(unit, 0x10, 8);
++        }
++        ++g_piece;
++    }
++    g_step = 5;
++    if (threads) ps2::drain_vu_thread();
++    g_step = 6;
++    ps2::vif::state(seen);  // starts a program that is still held back
++    g_step = 7;
++    if (threads) ps2::drain_vu_thread();
++    note(static_cast<std::uint32_t>(ps2::vu::interpreted_calls() - calls));
++    seen.bytes(mem, size);
++    return std::move(seen.out);
++}
++
++int compare(const char *what, bool threads) {
++    std::mt19937 rng(20261229);
++    int failed = 0;
++#ifdef __APPLE__
++    const int lists = threads ? 3000 : 20000;  // GitHub's Mac takes 9 ms a list to wake the vector thread and wait for it
++#else
++    const int lists = 20000;
++#endif
++    const long start = now_ms();
++    g_part_start = start, ++g_part;
++    double ms[2] = {0, 0};
++    const auto timed = [&](const List &list, int unit, bool quick) {
++        const auto t = std::chrono::steady_clock::now();
++        auto out = play(list, unit, quick, threads);
++        ms[quick] += std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - t).count();
++        return out;
++    };
++    for (int round = 0; round < lists && failed < 5; ++round) {
++        g_round = round;
++        if (round % 1000 == 0) {
++            std::printf("  %s: list %d after %ld ms; long way %.0f ms, short way %.0f ms\n", what, round, now_ms() - start, ms[0], ms[1]);
++            std::fflush(stdout);
++        }
++        const int unit = threads ? 1 : static_cast<int>(rng() % 4 != 0);
++        const List list = make(rng, unit);
++        const auto slow = timed(list, unit, false), fast = timed(list, unit, true);
++        if (slow == fast) continue;
++        ++failed;
++        const std::size_t n = std::min(slow.size(), fast.size());
++        std::size_t at = 0;
++        while (at < n && slow[at] == fast[at]) ++at;
++        std::fprintf(stderr, "FAIL (%s), list %d, VIF%d, %zu words in %zu pieces: the ways differ from byte %zu of %zu on\n", what, round, unit, list.words.size(), list.cuts.size(), at, n);
++    }
++    std::printf("%s: %s, %d lists, %ld ms; long way %.0f ms, short way %.0f ms\n", what, failed ? "FAIL" : "the same both ways", lists, now_ms() - start, ms[0], ms[1]);
++    std::fflush(stdout);
++    return failed;
++}
++
++}
++
++int main() {
++    g_part_start = now_ms();
++    std::thread(watch).detach();
++    if (!std::getenv("PS2_TEST_CARD")) {  // nothing is drawn: no graphics card, whose programs would take most of the time
++#ifdef _WIN32
++        _putenv_s("PS2_GS", "software");
++#else
++        setenv("PS2_GS", "software", 1);
++#endif
++    }
++    ps2::boot(0x00100000u, {});
++    ps2::vu::reset();
++    // A program that does nothing and ends: a NOP with the E bit and the NOP of its delay slot, in both units.
++    const std::uint32_t program[4] = {0x8000033Cu, 0x400002FFu, 0x8000033Cu, 0x000002FFu};
++    std::memcpy(ps2::g_vu0_code, program, sizeof program);
++    std::memcpy(ps2::g_vu1_code, program, sizeof program);
++    ps2::vu::code_changed(0);
++    ps2::vu::code_changed(1);
++    std::printf("start-up: %ld ms\n", now_ms() - g_part_start);
++    std::fflush(stdout);
++    int failed = compare("one thread", false);
++    ps2::start_render_thread();  // nobody draws, and nothing here does
++    ps2::start_vu_thread();
++    std::thread(ps2::run_vu_thread).detach();
++    failed += compare("vector thread on", true);
++    std::printf("%ld NOPs, %ld UNPACKs, %ld program starts, %ld stalls: %s\n", g_nops, g_unpacks, g_starts, g_stalls, failed ? "FAIL" : "all passed");
++    std::fflush(stdout);
++    ::_Exit(failed ? 1 : 0);  // the vector thread still waits for work
++}
