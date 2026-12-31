@@ -2,7 +2,8 @@
 
 Windows marks such a file, and in other ports of mine the first setup stopped at that. Both ways: --prepare, as RecompLauncher starts it, and the start of
 the game with a chosen disc, as after a double-click. The disc is a made-up one without a game: the setup installs the tools and compiles the
-translator with them, which then finds nothing to translate. The setup has to end there, with a log that says so.
+translator with them, which then finds nothing to translate. The setup has to end there, and its last lines and
+the newest log have to say why. The same for a setup that cannot install its tools.
 
 Then what tools/tidy.py does after a finished setup: the compiler that it leaves still has to compile a library, a start for playing fetches nothing, and a
 setup brings the rest back from the internet. And a build that is broken off twice in a folder with square brackets, where every start of the EXE runs a
@@ -17,6 +18,7 @@ import tempfile
 import time
 
 sys.path[:0] = [str(Path(__file__).resolve().parent), str(Path(__file__).resolve().parents[1] / "tools")]
+import failure  # noqa: E402
 from launcher_zip import open_zip  # noqa: E402
 from test_tools import sectors  # noqa: E402
 import tidy  # noqa: E402
@@ -146,31 +148,39 @@ def main():
         with open(f"{marked}:Zone.Identifier", "w") as mark:
             mark.write("[ZoneTransfer]\nZoneId=3\n")
         (folder / "disc.iso").write_bytes(b"".join(sectors()))
-        for name, options, launcher in (("marked, as RecompLauncher starts it", ["--prepare"], True), ("marked, a double-click with a chosen disc", [], False)):
+
+        def run(name, options, place, launcher, *expected):
             env = {k: v for k, v in os.environ.items() if not k.startswith(("RECOMPLAUNCHER", "PS2_"))}
             env.update({"RECOMPLAUNCHER": "1"} if launcher else {})
-            done = subprocess.run([marked, *options, "--disc", folder / "disc.iso", "--data-dir", data], env=env, cwd=folder, stdin=subprocess.DEVNULL,
+            done = subprocess.run([marked, *options, "--disc", folder / "disc.iso", "--data-dir", place], env=env, cwd=folder, stdin=subprocess.DEVNULL,
                                   stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, encoding="utf-8", errors="replace", timeout=1500)
             print(f"== {name}: exit {done.returncode}\n{done.stdout}", flush=True)
-            logs = sorted((data / "logs").glob("*.log"), key=lambda file: file.stat().st_mtime)
-            for where, text in (("its output", done.stdout), ("the newest log", logs[-1].read_text(encoding="utf-8", errors="replace") if logs else "")):
-                if not done.returncode or "The game could not be built" not in text:
-                    faults.append(f"{name}: {where} does not say that the game could not be built")
-            # The second start goes on with the build folder of the first. It has to get as far.
-            if "eerecomp: not a little endian ELF32 file" not in done.stdout:
-                faults.append(f"{name}: the setup did not come to the translation of the disc's program")
+            logs = sorted((place / "logs").glob("*.log"), key=lambda file: file.stat().st_mtime)
+            log = logs[-1].read_text(encoding="utf-8", errors="replace") if logs else ""
+            for where, lines in (("the output", done.stdout), ("the newest log", log)):
+                end = "\n".join([line for line in lines.splitlines() if line.strip()][-3:])
+                if not done.returncode or not all(text in end for text in expected):
+                    faults.append(f"{name}: the last lines of {where} do not say {expected}")
+
+        # The second start goes on with the build folder of the first. It has to get as far.
+        for name, options, launcher in (("marked, as RecompLauncher starts it", ["--prepare"], True), ("marked, a double-click with a chosen disc", [], False)):
+            run(name, options, data, launcher, failure.BEGIN + "The game could not be built", "The first error of the build: ", "eerecomp: not a little endian ELF32 file")
             # a step that failed counts as well for Ninja, so look for the finished program
             if not list((data / "cache/setup").glob("*/build/eerecomp.exe")):
                 faults.append(f"{name}: the translator was not compiled")
         if missing := [name for name in TOOLS if not (data / "cache/portable" / name).is_file()]:
             faults.append(f"tools missing: {missing}")
+        taken = folder / "taken"
+        (taken / "cache").mkdir(parents=True)
+        (taken / "cache/portable").write_text("a file where the tools should go")
+        run("a setup that cannot work", ["--prepare"], taken, True, failure.BEGIN + "The build tools could not be installed: ")
         if not faults:
             faults += cleaned(exe, data, folder)
         if not faults:
             faults += broken_off(exe, data, folder)
     if faults:
         sys.exit("\n".join(faults))
-    print("A marked EXE installs the build tools and compiles with them, the tools that the clean-up takes away come back, and a build that was broken off goes on")
+    print("A marked EXE installs the build tools and compiles with them, a failed setup says why, the tools that the clean-up takes away come back, and a build that was broken off goes on")
 
 
 if __name__ == "__main__":

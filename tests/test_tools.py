@@ -56,6 +56,20 @@ class Discs(unittest.TestCase):
         path.write_bytes(b"".join(b"\xAA" * before + s + b"\xBB" * after for s in data))
         return path
 
+    def test_a_cut_image_is_refused_and_a_trimmed_one_is_not(self):
+        whole = sectors()
+        whole[18] = (whole[18].rstrip(b"\0") + record(b"FILM.DAT;1", 21, 5000)).ljust(2048, b"\0")
+        whole += [b"\x01" * 2048] * 3
+        for name, data, before, after in (("whole.iso", whole, 0, 0), ("whole.bin", whole, 24, 280), ("padded.iso", whole + [bytes(2048)] * 9, 0, 0)):
+            source = disc.Disc(self.image(name, data, before, after))
+            self.assertEqual(disc.identify(source)[0], "SCES-52389")
+            source.file.close()
+        for name, data, before, after in (("cut.iso", whole[:-1], 0, 0), ("cut.bin", whole[:-1], 24, 280), ("inside a sector.iso", [*whole[:-1], bytes(100)], 0, 0)):
+            source = disc.Disc(self.image(name, data, before, after))
+            with self.assertRaisesRegex(ValueError, "incomplete.*FILM.DAT"):
+                disc.identify(source)
+            source.file.close()
+
     def test_plain_and_raw_images_give_the_same_disc(self):
         plain = self.image("plain.iso", sectors())
         for name, before, after in (("mode2.bin", 24, 280), ("mode1.bin", 16, 288), ("sub.bin", 24, 376)):
@@ -79,7 +93,7 @@ class Discs(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "not a disc image the setup can read"):
             disc.Disc(self.image("empty.iso", [bytes(2048)] * 20))
         short = disc.Disc(self.image("short.iso", sectors()[:20]))
-        with self.assertRaisesRegex(ValueError, "truncated"):
+        with self.assertRaisesRegex(ValueError, "incomplete"):
             disc.identify(short)
         short.file.close()
 
@@ -504,7 +518,7 @@ class Player(unittest.TestCase):
                     print("a step")
                     raise RuntimeError("a reason")
             text = path.read_text(encoding="utf-8")
-            self.assertTrue("a step" in text and "Error: a reason" in text and str(path) in out.getvalue(), text)
+            self.assertTrue("a step" in text and "The setup stopped: a reason" in text and str(path) in out.getvalue(), text)
             self.assertNotIn(str(Path.home()), text)
 
     def test_the_version_stands_in_one_place(self):

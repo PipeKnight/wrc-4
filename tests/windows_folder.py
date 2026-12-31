@@ -45,6 +45,12 @@ class Report {
         }
         File.WriteAllText(Path.Combine(temp, "left.txt"), "a temporary file");
         File.WriteAllLines(Environment.GetEnvironmentVariable("TEST_REPORT"), new[] {data, temp, cmake, String.Join("|", args)});
+        string reason = Environment.GetEnvironmentVariable("TEST_REASON");
+        if (!String.IsNullOrEmpty(reason)) {  // a setup that fails, as tools/failure.py ends its log
+            Directory.CreateDirectory(data + "\\logs");
+            File.WriteAllText(data + "\\logs\\setup-1.log", "Setup\nThe setup stopped: " + reason + "\n");
+            Environment.Exit(1);
+        }
     }
 }"""
 INSTALLER = """param($Dir)
@@ -396,6 +402,19 @@ def refusing(temp, other, report, disc, note, usual, built):
     check("too little space: the usual place is suggested, but cannot be used", text(field) == str(usual) and not enabled(buttons["Use this folder"]) and "Too little space" in said(), (text(field), said()))
     run.press(buttons["Cancel"])
     run.process.wait(60)
+    for reason, hint in (("The drive is full", True), ("The game could not be built", False)):
+        away = alone / ("full" if hint else "broken")
+        run = Program(alone / "Game.exe", report, TEST_REASON=reason)
+        run.choose_disc(disc)
+        field, buttons, said = run.folder()
+        run.write(field, away)
+        run.press(buttons["Use this folder"])
+        told = run.dismiss()
+        code, data, *_, out = run.end()
+        check(f"a setup that fails says why: {reason}", code == 1 and data == str(away) and "The setup stopped: " + reason in told and str(away / "logs") in told, (code, data, told, out))
+        check("and names the way to another drive" if hint else "and nothing about another drive", ("hold Shift" in told) == hint, told)
+        shutil.rmtree(away)
+        note.unlink()
     if not WINE:
         run = Program(alone / "Game.exe", report)
         run.choose_disc(disc)

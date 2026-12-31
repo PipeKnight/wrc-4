@@ -27,7 +27,7 @@ APP_ID = f"io.github.PipeKnight.{NAME}"
 PROFILE = ROOT / "recomplauncher.json"
 PACKAGING = ROOT / "packaging"
 FOLDERS = ("cmake", "runtime", "recomp", "host", "tests")  # of the runtime
-TOOLS = ("tools/backend.py", "tools/build.py", "tools/desktop.py", "tools/disc.py", "tools/game.py", "tools/linux_tools.py", "tools/linux-sdk.explicit", "tools/tidy.py", "tools/together.py", "tools/vu0.py", "tools/vu1.py", "tools/windows-tools.txt",
+TOOLS = ("tools/backend.py", "tools/build.py", "tools/desktop.py", "tools/disc.py", "tools/failure.py", "tools/game.py", "tools/linux_tools.py", "tools/linux-sdk.explicit", "tools/tidy.py", "tools/together.py", "tools/vu0.py", "tools/vu1.py", "tools/windows-tools.txt",
          *(f"third_party/gamecontrollerdb/{name}" for name in ("gamecontrollerdb.txt", "LICENSE", "COMMIT")))
 
 
@@ -67,6 +67,11 @@ def portable_installer(source):
         raise RuntimeError("The runtime installs other tools than tools/windows-tools.txt lists; make it anew with tools/tidy.py")
     if script.count("$Play") != 4 or script.count("$neededBytes = 1GB") != 1:
         raise RuntimeError("The runtime's tool installer has changed")
+    # The reason of a failure for packaging/Launcher.cs: a launcher shows only the last lines.
+    say = '        Write-Host "ERROR: $($_.Exception.Message)" -ForegroundColor Red\n'
+    if script.count(say) != 1:
+        raise RuntimeError("The end of the runtime's tool installer has changed")
+    script = script.replace(say, say + "        if ($env:SETUP_REASON) { [IO.File]::WriteAllText($env:SETUP_REASON, $_.Exception.Message) }\n")
     if "bypass" in script.lower() or script.count("    @{ Name = '") != 4:
         raise RuntimeError("The runtime's tool installer has changed")
     return script + "\n"
@@ -218,7 +223,7 @@ def macos(stage, app, output):
     run("codesign", "--verify", "--strict", contents.parent)
     image, bundle, mount = output / f"{NAME}-macOS-arm64.dmg", output / f"{NAME}-macOS-arm64.zip", stage / "mount"
     run("hdiutil", "create", "-quiet", "-ov", "-volname", NAME, "-srcfolder", folder, "-format", "UDZO", image)
-    run("hdiutil", "attach", "-quiet", "-readonly", "-nobrowse", "-mountpoint", mount, image)
+    attach(image, mount)
     try:
         smoke(mount / f"{NAME}.app/Contents/MacOS" / NAME, stage)
     finally:
@@ -232,6 +237,18 @@ def macos(stage, app, output):
     run("codesign", "--verify", "--strict", stage / f"unpacked/{NAME}.app")
     smoke(stage / f"unpacked/{NAME}.app/Contents/MacOS" / NAME, stage)
     return [image, bundle]
+
+
+def attach(image, mount, tries=3, pause=5):
+    """Open the finished disk image. GitHub's Mac now and then refuses it once, right after it was made. (From the Enthusia project, 0d604de.)"""
+    for left in reversed(range(tries)):
+        try:
+            return run("hdiutil", "attach", "-readonly", "-nobrowse", "-mountpoint", mount, image)
+        except subprocess.CalledProcessError as error:
+            if not left:
+                raise
+            print(f"The disk image did not open (hdiutil {error.returncode}), {left} more {'try' if left == 1 else 'tries'}", file=sys.stderr, flush=True)
+            time.sleep(pause)
 
 
 def main():

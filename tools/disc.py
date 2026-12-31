@@ -40,7 +40,7 @@ class Disc:
     def read(self, lba, size):
         data = b"".join(self.sector(lba + i) for i in range((size + 2047) // 2048))
         if len(data) < size:
-            raise ValueError(f"Image truncated at sector {lba}")
+            raise ValueError(f"This disc image is incomplete: it ends after {self.size / 1e6:.0f} MB, before the files that the game needs. Copy the disc or the image again")
         return data[:size]
 
     def walk(self, lba, size, prefix, depth):
@@ -82,7 +82,17 @@ def identify(disc):
     elf = disc.file_data(program)
     if elf[:4] != b"\x7fELF":
         raise ValueError(f"{program} is not an ELF program")
+    complete(disc)
     return serial, program, elf, fields
+
+
+def complete(disc):
+    """A copy that was cut off still starts, and the game waits for ever for the first film or stage behind its end. The size that the disc states is
+    no measure: a good copy may leave out the empty sectors at its end. (From my Kaido Racer port.)"""
+    here, (needed, name) = disc.size // disc.stride, max((start + (size + 2047) // 2048, name) for name, (start, size) in disc.files.items() if size)
+    if needed > here:
+        raise ValueError(f"This disc image is incomplete: it ends after {here * 2048 / 1e6:.0f} MB, but {name} reaches to {needed * 2048 / 1e6:.0f} MB. "
+                         "Copy the disc or the image again")
 
 
 def other_version(elf, fields):

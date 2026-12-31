@@ -25,6 +25,13 @@ Wine does not run the PowerShell step; the package run on Windows downloads them
 did nothing. `--controls racing-triggers` and `--controls wheel` now spread the travel over 22 to 104 (`patches/pad-pedal-range.patch`, from my Kaido Battle 2 port). The classic layout keeps its pressures. The controller tests pass in all three
 layouts with and without the range (`ps2padtest`), now also the pedals of a wheel. Nobody has driven with it yet, neither with a real trigger nor with a wheel.
 
+**A failed setup says why.** Its last lines name the reason, the first error of the build and, if so, a program that Windows or a virus scanner stopped, a drive without programs, a lack of memory or less than 500 MB of free space. The same lines end the newest `logs/setup-*.log`,
+which RecompLauncher sends with a report. `tools/failure.py` and `tests/test_failure.py` are those of my Rumble Racing port (0406719), with the idea and the error codes of Windows from my WRC: Rally Evolved. A runner that is gone or may not start now ends the setup; before,
+a virus scanner that removed it went unnoticed until later. GitHub's Windows runs the finished EXE into a build that fails and into tools that cannot be installed. The codes of Windows for blocked programs are only simulated; nobody has tried a real virus scanner.
+
+**A disc image that was cut off is refused.** The setup compares the image with the end of the last file on the disc and names the file and both sizes. Before, such a copy started and the game waited for ever at the first file behind its end. The check is that of my Kaido Racer port;
+empty sectors missing at the end of a copy are no fault.
+
 ## 2026-12-31 · Version 1.0.3, published
 
 1.0.3 is out since 31 December 2026, built from `f81a138`. The published files were downloaded again and are the checked ones, byte for byte. What was checked is below.

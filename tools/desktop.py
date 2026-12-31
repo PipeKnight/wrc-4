@@ -17,11 +17,13 @@ import sys
 import tempfile
 import threading
 import time
+import traceback
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))  # an isolated Python does not add it
 import backend
 from build import EXE, ROOT
 import disc as discs
+import failure
 from game import DATA, EDITIONS, NAME, ROUTES, TITLE
 import linux_tools
 import tidy
@@ -105,8 +107,8 @@ def locked(folder):
 
 class Log:
     """What the setup prints also goes to a file: a launcher may show only that it failed."""
-    def __init__(self, path):
-        self.path, self.screen = path, sys.stdout
+    def __init__(self, path, setup=None):
+        self.path, self.screen, self.setup = path, sys.stdout, setup
 
     def __enter__(self):
         self.path.parent.mkdir(parents=True, exist_ok=True)
@@ -129,8 +131,14 @@ class Log:
             self.file.close()
             self.path.unlink()  # nothing failed; the setup begins once more
             return
-        if error:
-            self.file.write(f"Error: {error}\n")
+        if isinstance(error, Exception):
+            tools = [shutil.which(name) for name in (os.environ.get("CXX", "clang++"), "cmake", "ninja")]
+            error.told = failure.lines(error, [*tools, *(self.setup.glob("*/" + RUNNER) if self.setup else ())], self.setup)
+            if not isinstance(error, (RuntimeError, ValueError, OSError, subprocess.SubprocessError)):  # a fault of this program
+                self.file.write("".join(traceback.format_exception(error)))
+            self.file.write("\n".join(error.told) + "\n")
+        elif error:
+            self.file.write(f"{failure.BEGIN}{kind.__name__}\n")
         self.file.close()
         if error:
             print(f"Setup log: {self.path}", flush=True)
@@ -215,7 +223,7 @@ def unpack(slot, command, compiler, jobs):
                     progress(0.30 + 0.33 * done / total, f"Translating the unpacked game, {done} of {total}")
         text = log.read_text(errors="replace")
         if game.returncode or f"stopped after {vu0.FRAMES} frames" not in text or not list((slot / "ee").glob("*" + LIB)):
-            raise RuntimeError(f"The game could not be translated; see {log}")
+            raise failure.BuildError(f"The game could not be translated; see {log}", text.splitlines())
         if not vu0.cut(Path(temp) / "memory.bin", slot / "game/vu0"):
             print("This version of the game has other programs for the first vector unit. They are interpreted, which is slower", flush=True)
         if not vu1.cut(Path(temp) / "memory.bin", slot / "game/vu1"):
@@ -392,11 +400,12 @@ def runner_command(slot, info, image):
 
 def follow(lines, start, share):
     """Pass on what the build says and turn its steps into progress: first the translator, a minute or more on a slow computer, then the runner.
-    A build that goes on after an interruption has only a few steps left, so their number does not tell the two apart."""
-    translated, shown, news = False, 0.0, time.monotonic()
+    A build that goes on after an interruption has only a few steps left, so their number does not tell the two apart. Returns what else was said."""
+    translated, shown, news, said = False, 0.0, time.monotonic(), []
     for line in lines:
         step = re.match(r"\[([1-9]\d*)/(\d+)\] ", line)  # step 0 is a check that Ninja makes for itself
         if not step:
+            said.append(line)
             print(line, end="", flush=True)
             translated = translated or line.startswith("The translator is done")
             continue
@@ -406,15 +415,20 @@ def follow(lines, start, share):
         elif done / count >= shown + 0.02 or time.monotonic() - news >= QUIET:
             shown, news = done / count, time.monotonic()
             progress(start + share * shown, f"Compiling the runner, {done} of {count}")
+    return said
 
 
 def compile_runner(args, slot, base, start, share):
     with together.started([sys.executable, "-I", "-X", "utf8", "-B", ROOT / "tools/build.py", "--work", slot, "--downloads", base / "downloads", "--jobs", str(args.jobs),
                            "--cpu", args.cpu], stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, encoding="utf-8", errors="replace") as build:
-        follow(build.stdout, start, share)
+        said = follow(build.stdout, start, share)
         build.wait()  # its output ends a moment before it does; leaving the block then would end it by force
     if build.returncode:
-        raise RuntimeError("The game could not be built; the messages above say why")
+        raise failure.BuildError("The game could not be built", said)
+    if not (slot / RUNNER).is_file():
+        raise RuntimeError(f"The build finished, but its {Path(RUNNER).name} is gone. A virus scanner may have removed it")
+    if stopped := failure.refused(slot / RUNNER):
+        raise RuntimeError(stopped)
 
 
 def slot_for(base, elf):
@@ -608,7 +622,7 @@ def main():
         if args.direct:
             ready = setup(args)
         else:
-            with Log(args.data_dir / "logs" / time.strftime("setup-%Y%m%d-%H%M%S.log")):
+            with Log(args.data_dir / "logs" / time.strftime("setup-%Y%m%d-%H%M%S.log"), args.setup_dir):
                 ready = setup(args)
         if not args.prepare:
             playing()
@@ -630,5 +644,9 @@ if __name__ == "__main__":
     except AlreadyRunning as error:
         print(f"{TITLE}: {error}", file=sys.stderr)
         sys.exit(3)
-    except (RuntimeError, ValueError, OSError, subprocess.SubprocessError) as error:
-        sys.exit(f"{TITLE}: Error: {error}")
+    except Exception as error:
+        told = getattr(error, "told", None)  # by a setup that failed
+        if not told and not isinstance(error, (RuntimeError, ValueError, OSError, subprocess.SubprocessError)):
+            raise
+        sys.stdout.flush()
+        sys.exit("\n".join(told or [f"{TITLE}: Error: {error}", *filter(None, [failure.explain(error)])]))

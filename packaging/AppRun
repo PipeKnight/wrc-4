@@ -37,6 +37,11 @@ report() {  # started from the desktop, nobody sees the terminal
         fi
     fi
 }
+told() {  # the end of a failed setup's log, as tools/failure.py writes it
+    newest=$(ls -t "$data/logs" 2>/dev/null | head -n 1)
+    said=$(sed -n '/^The setup stopped: /,$p' "$data/logs/$newest" 2>/dev/null || true)
+    echo "${said:-The game could not be set up or started.} The newest file in $data/logs says more."
+}
 plain=
 if [ "$#" = 0 ]; then
     plain=1
@@ -58,7 +63,7 @@ if [ "$#" = 0 ]; then
     set -- --disc "$disc"
 fi
 if [ "$plain" = 1 ] && [ "$(uname -s)" != Darwin ]; then
-    python3 -I -B "$root/tools/desktop.py" "$@" || { code=$?; [ $code != 3 ] || { report "The game is already running. Close it before you start it again."; exit 3; }; report "The game could not be set up or started. The newest file in $data/logs says why."; exit $code; }
+    python3 -I -B "$root/tools/desktop.py" "$@" || { code=$?; [ $code != 3 ] || { report "The game is already running. Close it before you start it again."; exit 3; }; report "$(told)"; exit $code; }
     exit 0
 fi
 exec python3 -I -B "$root/tools/desktop.py" "$@"

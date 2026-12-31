@@ -2,7 +2,9 @@
 // Adapted from my Tourist Trophy port. GameFolder.cs decides where the files go when nobody says it with --data-dir.
 using System;
 using System.Collections.Generic;
+using System.ComponentModel;
 using System.Diagnostics;
+using System.Globalization;
 using System.IO;
 using System.IO.Compression;
 using System.IO.Pipes;
@@ -141,6 +143,47 @@ class Launcher {
         }
     }
 
+    const string Begin = "The setup stopped: ";  // as in tools/failure.py
+
+    // The words for a program that Windows does not start, or null. From WRC: Rally Evolved.
+    static string Stopped(Exception e) {
+        var refused = e as Win32Exception;
+        int code = refused == null ? 0 : refused.NativeErrorCode;
+        if (code == 5) return "Windows refused to start a program (error 5, access denied). A security program, such as a virus scanner, may have stopped it.";
+        if (code == 225 || code == 226) return "A virus scanner on this computer stopped a program (Windows error " + code + ").";
+        if (code == 577 || code == 1260 || code == 4551) return "A security feature of Windows, such as Smart App Control, stopped a program (Windows error " + code + ").";
+        return null;
+    }
+
+    // The last lines of a setup that failed before Python could write a log of it.
+    static string Record(string logs, string reason) {
+        string said = Begin + Regex.Replace(reason.Trim(), @"\s+", " ");
+        try {
+            Directory.CreateDirectory(logs);
+            File.WriteAllText(Path.Combine(logs, "setup-" + DateTime.Now.ToString("yyyyMMdd-HHmmss", CultureInfo.InvariantCulture) + ".log"),
+                Title + " @VERSION@, setup\n" + Environment.OSVersion + "\n" + said + "\n");
+        } catch (IOException) {} catch (UnauthorizedAccessException) {}
+        return said;
+    }
+
+    // What the setup that began at SINCE wrote at the end of its log, or null.
+    static string Told(string logs, DateTime since) {
+        try {
+            foreach (string file in Directory.GetFiles(logs, "setup-*.log")) {
+                if (File.GetLastWriteTimeUtc(file) < since) continue;
+                string text = File.ReadAllText(file);
+                int at = text.LastIndexOf(Begin, StringComparison.Ordinal);
+                if (at >= 0) return text.Substring(at).Trim();
+            }
+        } catch (IOException) {} catch (UnauthorizedAccessException) {}
+        return null;
+    }
+
+    static string Elsewhere(string said, bool named) {
+        return named || !Regex.IsMatch(said, @"drive is full|MB are free on the drive|not enough free disk space|not enough space", RegexOptions.IgnoreCase) ? "" :
+            "\n\nTo move the game's files to another drive, hold Shift while you start this program.";
+    }
+
     static int InstallTools(string powershell, string tmp, string portable, bool play) {
         string key;
         using (var hash = SHA256.Create())
@@ -190,15 +233,17 @@ class Launcher {
         bool quiet = args.Contains("--direct") && GetConsoleProcessList(new uint[2], 2) < 2;
         if (quiet) FreeConsole();
         EmptyInput();
-        string plain = Path.Combine(Path.GetTempPath(), "wrc-" + Guid.NewGuid().ToString("N")), tmp = plain;
+        string plain = Path.Combine(Path.GetTempPath(), "wrc-" + Guid.NewGuid().ToString("N")), tmp = plain, logs = null;
+        bool named = false;
+        DateTime begun = DateTime.UtcNow;
         IDisposable held = null;
         try {
             var folder = new GameFolder(Title, Files, 2560L << 20, 614L << 20, "cache", "WRC4.ps2", "keys.ini", "disc.txt");
             string data = Option(args, "--data-dir");
-            bool told = data != null;  // RecompLauncher and whoever else says where; then nothing here changes
-            data = told ? Path.GetFullPath(data) : folder.Find(interactive);
+            named = data != null;  // RecompLauncher and whoever else says where; then nothing here changes
+            data = named ? Path.GetFullPath(data) : folder.Find(interactive);
             if (args.Contains("--where")) {
-                string at = data ?? folder.Usual, temp = told ? Path.GetTempPath() : Path.Combine(at, @"cache\temp");
+                string at = data ?? folder.Usual, temp = named ? Path.GetTempPath() : Path.Combine(at, @"cache\temp");
                 foreach (string line in new[] {"Everything|" + at, "Memory card|" + Path.Combine(at, "WRC4.ps2"), "Keys|" + Path.Combine(at, "keys.ini"),
                     "Quick saves|" + Path.Combine(at, "states"), "Logs|" + Path.Combine(at, "logs"), "Build tools|" + Path.Combine(at, @"cache\portable"),
                     "Compiled game|" + (Option(args, "--setup-dir") ?? Path.Combine(at, @"cache\setup")), "Temporary files|" + temp})
@@ -246,7 +291,7 @@ class Launcher {
                 File.WriteAllText(Path.Combine(data, "disc.txt"), disc);
                 File.WriteAllText(Path.Combine(data, "About this folder.txt"), About);
             }
-            if (!told) {  // temporary files, those of the build tools and of the game included, stay in the one folder as well
+            if (!named) {  // temporary files, those of the build tools and of the game included, stay in the one folder as well
                 Console.WriteLine("The game's files are in " + data);
                 if (interactive) Console.WriteLine("To move them, hold Shift while you start this program, or start it with --move.");
                 tmp = GameFolder.Temporary(data, out held);
@@ -254,6 +299,7 @@ class Launcher {
                 Environment.SetEnvironmentVariable("TMP", tmp);
                 Environment.SetEnvironmentVariable("PSModuleAnalysisCachePath", Path.Combine(tmp, "modules"));
             }
+            if (!args.Contains("--direct")) logs = Path.Combine(data, "logs");  // from here on a failure is one of the setup
             TieTogether();
             Directory.CreateDirectory(tmp);
             using (var resource = Assembly.GetExecutingAssembly().GetManifestResourceStream("Support"))
@@ -270,12 +316,16 @@ class Launcher {
                 string powershell = Path.Combine(Environment.SystemDirectory, @"WindowsPowerShell\v1.0\powershell.exe");
                 // Modules of PowerShell 7 do not load in Windows PowerShell.
                 Environment.SetEnvironmentVariable("PSModulePath", Path.Combine(Path.GetDirectoryName(powershell), "Modules"));
+                string reason = Path.Combine(tmp, "reason.txt");
+                Environment.SetEnvironmentVariable("SETUP_REASON", reason);
                 int status = InstallTools(powershell, tmp, portable, play);
-                if (status != 0) throw new InvalidOperationException("The build tools could not be installed; see the messages above.");
+                if (status != 0) throw new InvalidOperationException("The build tools could not be installed" +
+                    (File.Exists(reason) ? ": " + File.ReadAllText(reason) : " (PowerShell ended with code " + status + "); see the messages above."));
                 if (!play) File.Delete(tidied);  // only now, so that a finished game still starts when the tools could not be fetched
             }
             string python = Path.Combine(portable, @"python\python.exe");
-            if (!File.Exists(python)) throw new InvalidOperationException("The game is not prepared yet; run --prepare");
+            if (!File.Exists(python)) throw new InvalidOperationException(logs == null ? "The game is not prepared yet; run --prepare"
+                : "The build tools lack python.exe, although they were installed. A virus scanner may have removed it.");
             var path = new List<string>();
             if (!direct && !play) path.Add(CMakeBin(portable, tmp.Contains("[") ? plain : tmp));
             foreach (string sub in new[] {@"llvm-mingw\bin", "ninja", "python"}) path.Add(Path.Combine(portable, sub));
@@ -293,13 +343,16 @@ class Launcher {
                 goto start;
             }
             EndTogether(false);  // the player's editor with keys.ini, opened from the game, belongs to the job too: it stays open. From my R: Racing Evolution port (be22391)
+            string told = code != 0 && code != 3 && interactive ? Told(logs, begun) : null;
             if (code == 3 && interactive) MessageBox.Show("The game is already running. Close it before you start it again.", Title);
+            else if (told != null) MessageBox.Show(told + "\n\nThis is also in the newest file in " + logs + Elsewhere(told, named), Title);
             else if (code != 0 && interactive) MessageBox.Show("WRC 4 stopped with an error. The console window and the logs folder in\n" +
                 data + "\nsay why.", Title);
             return code;
         } catch (Exception e) {
-            Console.Error.WriteLine("Error: " + e.Message);
-            if (interactive || (args.Count == 1 && args[0] == "--move")) MessageBox.Show(e.Message, Title);
+            string said = logs == null ? "Error: " + e.Message : Record(logs, e.Message + (Stopped(e) != null ? " " + Stopped(e) : ""));
+            Console.Error.WriteLine(said);
+            if (interactive || (args.Count == 1 && args[0] == "--move")) MessageBox.Show(logs == null ? e.Message : said + Elsewhere(said, named), Title);
             return 1;
         } finally {
             if (held != null) held.Dispose();
