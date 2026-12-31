@@ -25,7 +25,9 @@ Wine does not run the PowerShell step; the package run on Windows downloads them
 did nothing. `--controls racing-triggers` and `--controls wheel` now spread the travel over 22 to 104 (`patches/pad-pedal-range.patch`, from my Kaido Battle 2 port). The classic layout keeps its pressures. The controller tests pass in all three
 layouts with and without the range (`ps2padtest`), now also the pedals of a wheel. Nobody has driven with it yet, neither with a real trigger nor with a wheel.
 
-## After 1.0.2, not released yet
+## 2026-12-31 · Version 1.0.3, published
+
+1.0.3 is out since 31 December 2026, built from `f81a138`. The published files were downloaded again and are the checked ones, byte for byte. What was checked is below.
 
 **Vector programs in the setup.** `tools/vu1.py` takes the programs of the second vector unit from the game's memory, one second after power-on, and the build compiles them in: the starts seen while driving WRC 3 and WRC 4, the ones the same programs have in
 WRC: Rally Evolved, the head of every program and each place where the game goes on after a pause. For this game that makes 507 starts in 31 programs. So the unseen race of the setup has fewer left to compile. A start that is still missing is compiled while playing, as before. The search rule of my
