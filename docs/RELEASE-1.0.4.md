@@ -5,6 +5,7 @@
 - **The game takes less than half the space.** After the setup, whatever only the setup needed is deleted: about 0.6 GB remain on Windows instead of 1.3 to 1.4 GB. The game stays playable while that happens. When a later update has to compile the game again, it says so first and downloads about 115 MB of build tools.
 - **From RecompLauncher nothing changes for the folder:** the launcher already keeps the game's files in the game's own folder.
 - **Triggers and pedals use their whole travel.** With `--controls racing-triggers` or `--controls wheel` the car no longer has full throttle or full brakes at about 40 % of the travel.
+- **Less work for the processor.** In two scenes with much on screen, each picture takes 5 to 19 % less processor time, with exactly the same picture. That helps older computers most. The setup compiles the game again for this. I measured it on Linux with one graphics card; how much it brings on Windows I don't know yet.
 - **A failed setup says why.** The last lines name the reason, the first error of the compiler and, if Windows or a virus scanner stopped a program, that too. The newest file in `logs` holds the same.
 - **An incomplete disc image is refused** with the name of the file that is missing. Before, the game started and then waited for ever.
 
