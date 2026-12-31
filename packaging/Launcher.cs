@@ -321,7 +321,7 @@ class Launcher {
                 int status = InstallTools(powershell, tmp, portable, play);
                 if (status != 0) throw new InvalidOperationException("The build tools could not be installed" +
                     (File.Exists(reason) ? ": " + File.ReadAllText(reason) : " (PowerShell ended with code " + status + "); see the messages above."));
-                if (!play) File.Delete(tidied);  // only now, so that a finished game still starts when the tools could not be fetched
+                if (!play && File.Exists(tidied)) File.Delete(tidied);  // only now, so that a finished game still starts when the tools could not be fetched
             }
             string python = Path.Combine(portable, @"python\python.exe");
             if (!File.Exists(python)) throw new InvalidOperationException(logs == null ? "The game is not prepared yet; run --prepare"
