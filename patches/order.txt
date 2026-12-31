@@ -155,3 +155,4 @@ vu1-cleanup-test-madd.patch
 frame-place-test.patch
 frame-in-place.patch
 vu1-madd-no-choice.patch
+exit-compilers.patch

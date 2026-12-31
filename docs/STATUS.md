@@ -57,6 +57,9 @@ the data is copied as before. `ps2frameplacetest` tries that memory in the packa
   That is 5 to 19 % less. What each patch gives alone was not measured here. Whether the game holds 50 pictures a second on two slow cores is not shown.
 - Not run: Direct3D 12 or Metal with a real graphics card, and a whole stage. After the update the setup compiles the game and its vector programs again, as after every change of the patches.
 
+**Compilers after the end, Linux and macOS.** The compilers that translate code while the game plays went on after the game was closed or had crashed, and slowed the computer until they were done. Now they end with it (`exit-compilers`, from ps2-native-recomp ad607f9 and 1c886f8). Seen in my WRC 3 port, with the same sources of this part, with software Vulkan: closed while it compiled, three compilers were left before and none now, and the game was gone 0.2 s after its last line; killed, two before and none now.
+`ps2exitcompilerstest` runs in the package check. Not tested: a real crash; macOS only by that test.
+
 ## 2026-12-31 · Version 1.0.3, published
 
 1.0.3 is out since 31 December 2026, built from `f81a138`. The published files were downloaded again and are the checked ones, byte for byte. What was checked is below.
