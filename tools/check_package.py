@@ -123,7 +123,7 @@ def main():
                 if code or "stopped after 100 frames" not in text or " on Direct3D 12" not in text or "presenting through WebGPU" not in text or shown < 60:
                     raise SystemExit(f"{name}: exit {code}\n{text[-4000:]}")
         tests = ("ps2tilelisttest", "ps2uploadtest", "ps2startsdltest", "ps2frameclocktest", "ps2vusumtest", "ps2formattest", "ps2vuroundtest", "ps2vucleanuptest", "ps2vifquicktest",
-                 "ps2vifunpacktest", "ps2iopheldtest", "ps2reciprocaltest", "ps2exitcompilerstest", "ps2resumetest", "ps2autoscaletest")
+                 "ps2vifunpacktest", "ps2iopheldtest", "ps2reciprocaltest", "ps2exitcompilerstest", "ps2resumetest", "ps2autoscaletest", "ps2displaysettingstest")
         subprocess.run(["cmake", "--build", work / "build", "-j", str(args.jobs), "--target", "ps2padtest", "ps2frameplacetest", *tests], check=True)
         for test in tests:
             subprocess.run([work / ("build/" + test + desktop.EXE)], cwd=work, check=True, timeout=900)  # ps2vucleanuptest tries every number

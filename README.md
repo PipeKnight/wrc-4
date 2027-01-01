@@ -62,6 +62,7 @@ On Linux and macOS, `WRC4_DATA` or `--data-dir` names another folder. Graphics d
   processor cores or more they may make the game faster at 2x and higher, and they take more memory, about 250 MB in my WRC II Extreme port. With two cores leave them off: there they gained nothing. If the picture stops or looks wrong with them,
   switch them off again and tell me.
 - **F1**, or Select and Start together, opens the menu: quick saves, picture, resolution, keys, quit. A note at the start says so.
+- **Display settings in F1** has full screen, window size, VSync, less input lag and the pictures a second. A change counts at once and is kept in `keys.ini`. "Less input lag" lets no picture wait to be drawn, which can cost speed on a slow PC.
 - The keyboard has new keys since 1.0.0, made for driving. A `keys.ini` with changed keys stays as it is; otherwise the new keys replace the
   old ones at the next start. F1, Change keys changes them. They expect the standard layout in the game's own controller menu.
 
