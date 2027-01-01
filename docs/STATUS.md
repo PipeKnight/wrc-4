@@ -62,6 +62,7 @@ the data is copied as before. `ps2frameplacetest` tries that memory in the packa
 
 **The vector unit's reciprocal agrees with its divide** (`reciprocal-as-divide`, from my port of WRC: Rally Evolved, where parts of the road went dark for single pictures). This game uses both instructions too, but in 30 seconds of Greece, every picture, I saw
 no such shape before the patch either. `ps2reciprocaltest` compares four million numbers in the package check.
+That is not proof of what a console does: a recording made on one differs from the new number in the last digit of one result, so the words in the patch, that the two agree on the console, say too much. I keep the change because the visible fault in Rally Evolved is gone with it.
 
 ## 2026-12-31 · Version 1.0.3, published
 
