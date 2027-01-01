@@ -20,6 +20,9 @@
   folder work as before. **Open:** the window of a finished package with the real game, and other display scalings.
 - **Auto waits for the compiler.** While vector programs are still being compiled, the game runs slowly, and Auto took that for a slow graphics card: it went to 1x and stayed there. Pictures with many programs still in the slow way no longer count, for a
   minute at most. `patches/auto-compiling.patch`, from my TOCA Race Driver 3 port (61414bf) by way of WRC II Extreme. `ps2autoscaletest` needs no game, and the check of the packages runs it on all three systems. **Open:** the limit of 200 slow calls a picture was measured in TOCA Race Driver 3, not here.
+- **The window answers while a helper thread shows the picture.** With `PS2_GPU_SUBMIT_THREAD=1` on Windows a message to the window could make both threads wait for each other for ever. The option is off there and no setting turns it on, so no player
+  met this. `helper-wait.patch`, unchanged from my Rumble Racing port, comes before such a setting. 300 pictures in a real window on Direct3D 12 (NVIDIA card, a made-up program, no disc), with a message before each: the sources of WRC: Rally Evolved 1.0.4
+  stop without the patch, this engine shows them all with it. `ps2tilelisttest` passes and now belongs to the check of the packages. **Open:** the game itself with the helpers on Windows.
 - Esc presses Start and Triangle together. In WRC II Extreme that changed the view at every pause. Here Esc has been Start alone since the driving keys, so nothing changes.
 
 ## 2027-01-01 · Version 1.0.4, published

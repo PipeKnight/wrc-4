@@ -159,3 +159,4 @@ exit-compilers.patch
 reciprocal-as-divide.patch
 ee-live-resume.patch
 auto-compiling.patch
+helper-wait.patch
