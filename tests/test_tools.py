@@ -244,6 +244,11 @@ class Player(unittest.TestCase):
                 with contextlib.redirect_stdout(io.StringIO()) as out:
                     desktop.warm_card(Path(temp), command, "clang++")
                 self.assertIn("was not prepared", out.getvalue())
+            lines = ["[cpu] Some Processor: 8 logical processors", "[gpu] Some Card (1.2.3) on Direct3D 12", "[ee] stopped after 2 frames, 5 cycles"]
+            with contextlib.redirect_stdout(io.StringIO()) as out:
+                desktop.warm_card(Path(temp), [sys.executable, "-c", f"print({chr(10).join(lines)!r})"], "clang++")
+            for line in ("Processor: Some Processor: 8 logical processors", "Graphics card: Some Card (1.2.3) on Direct3D 12", "Graphics card ready"):
+                self.assertIn(line, out.getvalue().splitlines())
 
     def test_the_setup_prepares_every_resolution(self):
         with tempfile.TemporaryDirectory() as temp, contextlib.redirect_stdout(io.StringIO()):
@@ -616,6 +621,12 @@ class Player(unittest.TestCase):
                     raise RuntimeError("a reason")
             text = path.read_text(encoding="utf-8")
             self.assertTrue("a step" in text and "The setup stopped: a reason" in text and str(path) in out.getvalue(), text)
+            self.assertRegex(text, r"(?m)^  0:0\d a step$")
+            self.assertRegex(text, r"(?m)^Failed after  0:0\d\nThe setup stopped: a reason$")  # what follows the reason is shown to the player
+            self.assertEqual(out.getvalue().splitlines()[0], "a step")  # the times stand only in the file
+            with contextlib.redirect_stdout(io.StringIO()), desktop.Log(path):
+                print("another", end="")
+            self.assertRegex(path.read_text(encoding="utf-8"), r"(?m)^  0:0\d another\nFinished after  0:0\d$")
             self.assertNotIn(str(Path.home()), text)
 
     def test_the_version_stands_in_one_place(self):

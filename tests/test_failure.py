@@ -89,7 +89,7 @@ class Failure(unittest.TestCase):
         code, said, log = self.failed(f"import sys; print({''.join(NINJA)!r}); sys.exit(1)")
         end = ["The setup stopped: The game could not be built", "The first error of the build: /src/host/window.cpp:20:7: error: no member named 'x' in 'Window'"]
         self.assertEqual((code, said[-2:], log[-2:]), (1, end, end))
-        self.assertIn("ninja: build stopped: subcommand failed.", log)
+        self.assertTrue(any(line.endswith(" ninja: build stopped: subcommand failed.") for line in log), log)  # behind its time
 
     def test_the_setup_says_that_the_game_is_gone_or_may_not_start(self):
         code, said, log = self.failed("pass")

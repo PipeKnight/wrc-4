@@ -108,7 +108,7 @@ def locked(folder):
 class Log:
     """What the setup prints also goes to a file: a launcher may show only that it failed."""
     def __init__(self, path, setup=None):
-        self.path, self.screen, self.setup = path, sys.stdout, setup
+        self.path, self.screen, self.setup, self.began, self.fresh = path, sys.stdout, setup, time.monotonic(), True
 
     def __enter__(self):
         self.path.parent.mkdir(parents=True, exist_ok=True)
@@ -118,9 +118,20 @@ class Log:
         return self
 
     def write(self, text):
-        self.file.write(text)
+        for i, line in enumerate(text.split("\n")):  # in the file every line begins with the minutes and seconds since the start
+            if i:
+                self.file.write("\n")
+                self.fresh = True
+            if line and self.fresh:
+                self.file.write(self.time() + " ")
+                self.fresh = False
+            self.file.write(line)
         self.file.flush()
         return self.screen.write(text)
+
+    def time(self):
+        minutes, seconds = divmod(int(time.monotonic() - self.began), 60)
+        return f"{minutes:3}:{seconds:02}"
 
     def flush(self):
         self.screen.flush()
@@ -131,6 +142,8 @@ class Log:
             self.file.close()
             self.path.unlink()  # nothing failed; the setup begins once more
             return
+        # before the reason: the entry programs show a player everything from failure.BEGIN to the end of the file
+        self.file.write(("" if self.fresh else "\n") + f"{'Failed' if error else 'Finished'} after{self.time()}\n")
         if isinstance(error, Exception):
             tools = [shutil.which(name) for name in (os.environ.get("CXX", "clang++"), "cmake", "ninja")]
             error.told = failure.lines(error, [*tools, *(self.setup.glob("*/" + RUNNER) if self.setup else ())], self.setup)
@@ -379,7 +392,7 @@ def warm_card(slot, command, compiler, api="auto"):
                PS2_PREWARM_STANDARD="1")  # every resolution now; the game itself builds only the chosen one before its first picture
     if sys.platform == "darwin":
         env["PS2_SDL_RENDERER"] = "1"  # SDL has no Metal window without a screen; the card's programs are made all the same
-    log = slot / "warm-card.log"
+    log, card = slot / "warm-card.log", None
     start = news = time.monotonic()
 
     def look():  # the driver says nothing about how far it is, so this is no sign of life: no answer
@@ -396,7 +409,12 @@ def warm_card(slot, command, compiler, api="auto"):
             api = "Metal" if sys.platform == "darwin" else "Direct3D 12 or Vulkan" if os.name == "nt" else "Vulkan"
             print(f"No graphics card with {api} could be used. The processor will draw the picture, which is usually too slow to play", flush=True)
             return
-        ready = "stopped after 2 frames" in text and re.search(r"^\[gpu\] .* on (Vulkan|Direct3D 12|Metal)$", text, re.M) and "FAILED" not in text
+        card = re.search(r"^\[gpu\] (.* on (?:Vulkan|Direct3D 12|Metal))$", text, re.M)
+        ready = "stopped after 2 frames" in text and card and "FAILED" not in text
+        if processor := re.search(r"^\[cpu\] (.*)", text, re.M):
+            print(f"Processor: {processor[1].strip()}", flush=True)
+        if card:
+            print(f"Graphics card: {card[1]}", flush=True)
     except (OSError, subprocess.SubprocessError):
         ready = False
     print("Graphics card ready" if ready else f"The graphics card was not prepared, so the first start can take longer; see {log}", flush=True)
