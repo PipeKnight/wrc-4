@@ -194,10 +194,29 @@ def environment(slot, compiler, api="auto"):
     return env
 
 
+# Every step of the setup that can translate code of the game goes on where the last one was interrupted (patches/ee-live-resume.patch): what is whole
+# stays in the folder "ee", with a note of its checksum. forget_notes() ends that once the game is ready; ready.json has the checksums from then on.
+RESUME = {"PS2_EE_LIVE_RESUME": "1"}
+
+
+def forget_notes(folder):
+    for old in folder.glob("work-*"):
+        shutil.rmtree(old, ignore_errors=True)
+    for note in folder.glob("*.sum"):
+        note.unlink(missing_ok=True)
+
+
 def translated(folder):
-    """How many files of the translation the runner has compiled so far, and how many there are. src/runtime/src/ee_live.cpp keeps them in work-*/src."""
-    files = [f.suffix for f in folder.glob("work-*/src/*")]
-    return files.count(".o"), files.count(".cpp")
+    """How far the translation is: the libraries that are done, and of the one being made the files compiled so far and all of them.
+    src/runtime/src/ee_live.cpp keeps those in work-*/src; the newest folder counts, an older one is left from an interruption."""
+    def age(work):
+        try:
+            return work.stat().st_mtime
+        except OSError:  # finished and deleted just now
+            return 0
+    work = max(folder.glob("work-*"), key=age, default=None)
+    files = [f.suffix for f in (work / "src").glob("*")] if work else []
+    return len(list(folder.glob("*" + LIB))), files.count(".o"), files.count(".cpp")
 
 
 def unpack(slot, command, compiler, jobs):
@@ -207,20 +226,27 @@ def unpack(slot, command, compiler, jobs):
     log = slot / "unpack.log"
     with tempfile.TemporaryDirectory(dir=slot) as temp:
         env = environment(slot, compiler, "software")
-        env.update(PS2_EE_LIVE_JOBS=str(jobs), PS2_VU_INTERPRET="1", PS2_TEST_DRAW_EVERY="1000", PS2_DUMP=str(Path(temp) / "memory.bin"))
+        env.update(RESUME, PS2_EE_LIVE_JOBS=str(jobs), PS2_VU_INTERPRET="1", PS2_TEST_DRAW_EVERY="1000", PS2_DUMP=str(Path(temp) / "memory.bin"))
         with log.open("wb") as stream, together.started(
                 [*command, "--game-dir", temp, "--quick-dir", temp, "--no-record", "--misses", Path(temp) / "misses.txt", "--rtc", "17000",
                  "--frames", str(vu0.FRAMES)], env=env, stdout=stream, stderr=subprocess.STDOUT) as game:
             started = news = time.monotonic()
-            shown = 0
+            # the big libraries that an interrupted setup left count as parts, so that the bar goes on where it was
+            shown, large = 0.0, len(list((slot / "ee").glob("*" + LIB)))
+            parts = 1 + sum(f.stat().st_size > 4 << 20 for f in (slot / "ee").glob("*" + LIB))
             while game.poll() is None:
                 if time.monotonic() - started > 5400:
                     raise RuntimeError(f"Translating the game took too long; see {log}")
                 time.sleep(0.5)
-                done, total = translated(slot / "ee")
-                if total > 20 and shown < done <= total and (done >= shown + 5 or time.monotonic() - news >= QUIET):
-                    shown, news = done, time.monotonic()
-                    progress(0.30 + 0.33 * done / total, f"Translating the unpacked game, {done} of {total}")
+                ready, done, total = translated(slot / "ee")
+                if total <= 20 or not done or done > total:  # a small library takes a second or two
+                    continue
+                if ready != large:  # nobody knows beforehand how many libraries there will be: the first is the biggest, and each one fills a part of what is left
+                    parts, large = parts + (shown > 0), ready
+                far = 1 - 0.65 ** (parts - 1 + done / total)
+                if far > shown and (far >= shown + 0.01 or time.monotonic() - news >= QUIET):
+                    shown, news = far, time.monotonic()
+                    progress(0.30 + 0.33 * far, f"Translating the unpacked game, part {parts}, {done} of {total}")
         text = log.read_text(errors="replace")
         if game.returncode or f"stopped after {vu0.FRAMES} frames" not in text or not list((slot / "ee").glob("*" + LIB)):
             raise failure.BuildError(f"The game could not be translated; see {log}", text.splitlines())
@@ -273,7 +299,7 @@ def warm(slot, command, compiler):
     """Compile the vector programs. The software renderer draws only now and then, so no graphics card is needed."""
     (slot / "vu").mkdir(exist_ok=True)
     env = environment(slot, compiler, "software")
-    env.update(PS2_TEST_DRAW_EVERY="1000", PS2_VU_LIVE_PRIORITY="normal", PS2_VU_LIVE_JOBS="2")
+    env.update(RESUME, PS2_TEST_DRAW_EVERY="1000", PS2_VU_LIVE_PRIORITY="normal", PS2_VU_LIVE_JOBS="2")
     programs = 0
     known, share = {}, 0.26 / len(ROUTES)
     steps = [(0.72 + share * i, name, frames) for i, (name, frames) in enumerate(ROUTES.items())]
@@ -337,7 +363,7 @@ def warm_card(slot, command, compiler, api="auto"):
     for later starts, if it has a cache; NVIDIA's on Linux keeps them apart by DISPLAY, so the environment stays as it is. Never a reason to fail."""
     progress(0.99, "Preparing the graphics card")
     env = environment(slot, compiler, api)
-    env.update(SDL_VIDEODRIVER="dummy", SDL_AUDIODRIVER="dummy", PS2_NO_SDL_PICTURE="1",  # no window, but the card draws
+    env.update(RESUME, SDL_VIDEODRIVER="dummy", SDL_AUDIODRIVER="dummy", PS2_NO_SDL_PICTURE="1",  # no window, but the card draws
                PS2_PREWARM_STANDARD="1")  # every resolution now; the game itself builds only the chosen one before its first picture
     if sys.platform == "darwin":
         env["PS2_SDL_RENDERER"] = "1"  # SDL has no Metal window without a screen; the card's programs are made all the same
@@ -486,7 +512,7 @@ def setup(args):
     discs.prepare(source, slot / "game", args.disc, image)
     (slot / "ready.json").unlink(missing_ok=True)
     (slot / "tidied.txt").unlink(missing_ok=True)
-    for old in ("vu", "ee", "game/vu0", "game/vu1", "spare", "spent"):  # may hold half-written files of an interrupted setup
+    for old in ("vu", "game/vu0", "game/vu1", "spare", "spent"):  # may hold half-written files of an interrupted setup; "ee" is sorted out by the runner (RESUME)
         shutil.rmtree(slot / old, ignore_errors=True)
     for old in slot.glob("tmp????????"):  # folders of a setup that was ended by force
         shutil.rmtree(old, ignore_errors=True)
@@ -500,6 +526,7 @@ def setup(args):
     prepare_programs(slot, command, compiler)
     if args.api != "software":
         warm_card(slot, command, compiler, args.api)
+    forget_notes(slot / "ee")
     files = [slot / RUNNER, slot / "game" / program, *(slot / "build").glob("*.dll"), *(slot / "vu").glob("*" + LIB), *(slot / "ee").glob("*" + LIB),
              *(slot / "ee").glob("*.mark")]
     part = slot / "ready.part"

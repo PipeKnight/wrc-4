@@ -1,0 +1,386 @@
+The translation of a game's code goes on where it was interrupted.
+
+A game that unpacks itself is translated while it starts, in a few very big libraries; that takes from ten minutes to an hour. What was finished could
+not be used again when the setup was interrupted: the files were named after the time of day and deleted at the next start. Now they are named after
+what they are made from, which also lets a compiler cache know them. With PS2_EE_LIVE_RESUME=1, for the setup, finished files stay: each has a note
+with the checksum of itself and of its source, and only files that agree with their note are used. Without it nothing is kept, as before.
+Test: ps2resumetest, no game and no compiler needed.
+
+diff --git a/CMakeLists.txt b/CMakeLists.txt
+index 925a095..caa7040 100644
+--- a/CMakeLists.txt
++++ b/CMakeLists.txt
+@@ -215,6 +215,10 @@ if(NOT EMSCRIPTEN)
+     add_executable(ps2exitcompilerstest EXCLUDE_FROM_ALL tests/exit_compilers.cpp)
+     target_include_directories(ps2exitcompilerstest PRIVATE runtime/src)
+     target_link_libraries(ps2exitcompilerstest PRIVATE ps2runtime)
++    # an interrupted live build goes on with what is whole, no game and no compiler needed: ninja ps2resumetest
++    add_executable(ps2resumetest EXCLUDE_FROM_ALL tests/live_resume.cpp)
++    target_include_directories(ps2resumetest PRIVATE runtime/src)
++    target_link_libraries(ps2resumetest PRIVATE ps2runtime)
+     # the memory card file and save state writes, no game needed: ninja ps2savetest
+     add_executable(ps2savetest EXCLUDE_FROM_ALL tests/save_files.cpp)
+     target_include_directories(ps2savetest PRIVATE runtime/src)
+diff --git a/runtime/src/ee_live.cpp b/runtime/src/ee_live.cpp
+index ac30429..f4d72a0 100644
+--- a/runtime/src/ee_live.cpp
++++ b/runtime/src/ee_live.cpp
+@@ -133,6 +133,8 @@ struct State {
+     std::atomic<int> priority_work{0};    // stops and background builds the game may wait for: the builds that only improve code hold back meanwhile
+     std::size_t jobs = 4;                 // compiler processes at a time for a background build
+     std::size_t jobs_now = 4;             // for a build the game waits for: every processor thread there is
++    bool resume = false;                  // PS2_EE_LIVE_RESUME=1: a build that was interrupted goes on in the next run
++    std::set<std::string> builds;         // the builds of this run by content (guarded by prep_mutex)
+     bool keep_work = false;
+     bool ready = false;     // a compiler was found and the cache folder is usable: misses can be translated
+     bool headers = false;   // under prep_mutex
+@@ -558,17 +560,72 @@ void add_window_entries(recomp::LiveRequest &request, std::size_t &static_calls,
+     request.entries.erase(std::unique(request.entries.begin(), request.entries.end()), request.entries.end());
+ }
+ 
++// Names a build by all that decides what it makes: the request, the flags and the compiler (the stamp stands for translator and headers).
++std::string build_id(const recomp::LiveRequest &r, const std::vector<std::string> &flags) {
++    std::uint64_t h = 0xCBF29CE484222325ull;
++    const auto add = [&](const void *data, std::size_t size) {
++        h = lb::fnv(h, &size, sizeof size);   // the length in front, so that two lists never read like one
++        if (size) h = lb::fnv(h, data, size);
++    };
++    const std::uint32_t numbers[] = {r.base, r.text_begin, r.text_end, r.focused, r.sparse_checks};
++    add(&g->stamp, sizeof g->stamp);
++    add(numbers, sizeof numbers);
++    add(r.name.data(), r.name.size());
++    add(r.image.data(), r.image.size());
++    for (const std::vector<std::uint32_t> *list : {&r.entries, &r.candidates, &r.served}) add(list->data(), list->size() * sizeof(std::uint32_t));
++    for (const std::string &f : flags) add(f.data(), f.size());
++    const std::string compiler = ps2::os::utf8(g->compiler);
++    std::error_code error;
++    const std::uint64_t size = fs::file_size(g->compiler, error);
++    add(compiler.data(), compiler.size());
++    add(&size, sizeof size);
++    return lb::hex(h >> 20, 11);   // as long as the time was, so the paths do not grow
++}
++
++// What an interrupted run left in the cache, before anything of it is loaded (PS2_EE_LIVE_RESUME=1): only libraries that are whole stay.
++// One that is not takes the marks with it, which say that a window was translated as a whole.
++void sort_out() {
++    std::error_code error;
++    if (!fs::is_directory(g->cache, error)) return;
++    std::vector<fs::path> broken, marks, notes;
++    std::size_t whole = 0;
++    for (const auto &e : fs::directory_iterator(g->cache, error)) {
++        std::string prefix;
++        const fs::path p = e.path();
++        if (!e.is_regular_file()) continue;
++        if (is_cache_library(p, prefix)) {
++            if (lb::kept(p)) ++whole;
++            else broken.push_back(p);
++        } else if (p.extension() == ".mark") marks.push_back(p);
++        else if (p.extension() == ".sum") notes.push_back(p);
++    }
++    if (!broken.empty()) broken.insert(broken.end(), marks.begin(), marks.end());
++    for (const fs::path &p : broken) fs::remove(p, error);
++    for (const fs::path &p : notes)
++        if (!fs::exists(fs::path(p).replace_extension(), error)) fs::remove(p, error);
++    if (whole || !broken.empty()) say("an interrupted translation goes on: %zu libraries are whole, %zu other files were deleted", whole, broken.size());
++}
++
+ // Translates, compiles and links one request into a library file of the cache (not loaded yet). `what` names it in messages. A
+ // background build compiles below normal priority, never starves into normal on its own, and goes to normal when `urgent` is set.
+ Built build_library(recomp::LiveRequest request, const std::string &what, bool background, const std::atomic<bool> *urgent, const std::atomic<bool> *cancel, bool quick = false, bool upgrade = false) {
+     Built b;
+-    const std::string id = lb::hex(static_cast<std::uint64_t>(std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::system_clock::now().time_since_epoch()).count()), 11) +
+-                           (background ? "b" : "") + (quick ? "q" : "");
++    const std::string suffix = std::string(background ? "b" : "") + (quick ? "q" : "");
++    const std::string made = lb::hex(static_cast<std::uint64_t>(std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::system_clock::now().time_since_epoch()).count()), 11) + suffix;
++    // The library is named after the time: libraries are loaded in that order. Its source files are named after what they are made from, so the
++    // same code gets the same files in every run. A compiler cache can know them then, and an interrupted build finds its finished files again.
++    std::string id = build_id(request, quick ? g->quick_flags : g->flags) + suffix;
++    {
++        std::lock_guard lock(g->prep_mutex);
++        if (!g->builds.insert(id).second) id = made;   // made in this run already, or right now by another thread
++    }
+     request.prefix = "m_" + request.name + "_" + id + "_";
+     request.stamp = g->stamp;
+     b.work = g->cache / ("work-" + id);
+     const fs::path src = b.work / "src";
+     std::error_code error;
++    if (!g->resume) fs::remove_all(b.work, error);
++    error.clear();
+     fs::create_directories(src, error);
+     {
+         std::lock_guard lock(g->prep_mutex);
+@@ -604,6 +661,7 @@ Built build_library(recomp::LiveRequest request, const std::string &what, bool b
+     job.flags = quick ? g->quick_flags : g->flags;
+     job.jobs = std::min(background ? g->jobs : g->jobs_now, job.sources.size());
+     job.jobs_urgent = std::min(g->jobs_now, job.sources.size());
++    job.resume = g->resume;
+     job.below_normal = background;   // a waiting game needs this now; a background build leaves the game its processors
+     job.starve = !background;
+     job.urgent = urgent;
+@@ -613,7 +671,10 @@ Built build_library(recomp::LiveRequest request, const std::string &what, bool b
+     b.files = job.sources.size();
+     if (!lb::compile_and_link(job, b.timing)) return b;   // the compiler's messages were said
+ 
+-    b.library = g->cache / (lb::hex(g->stamp >> 32, 8) + "-" + id + lb::kLibraryExtension);
++    b.library = g->cache / (lb::hex(g->stamp >> 32, 8) + "-" + made + lb::kLibraryExtension);
++    if (g->resume && lb::note_sum(job.library))   // the note first: a library without one is taken for a broken one
++        fs::rename(fs::path(job.library) += ".sum", fs::path(b.library) += ".sum", error);
++    error.clear();
+     fs::rename(job.library, b.library, error);
+     if (error) {
+         b.why = "cannot move the library into " + ps2::os::utf8(g->cache) + ": " + error.message();
+@@ -1774,6 +1835,8 @@ void start(std::span<const std::uint8_t> program, const std::string &cache, cons
+     g->stamp = h;
+ 
+     // What earlier runs left: load it now, and clear out what another version made.
++    g->resume = ps2::os::env("PS2_EE_LIVE_RESUME") == "1";
++    if (g->resume) sort_out();
+     std::size_t modules = 0, files = 0;
+     std::error_code error;
+     if (fs::is_directory(g->cache, error)) {
+@@ -1794,7 +1857,7 @@ void start(std::span<const std::uint8_t> program, const std::string &cache, cons
+                 if (prefix == mine) libraries.push_back(e.path());
+                 else fs::remove(e.path(), error);
+             } else if (e.is_directory() && ps2::os::utf8(e.path().filename()).rfind("work-", 0) == 0) {
+-                fs::remove_all(e.path(), error);  // a build the last run did not finish
++                if (!g->resume) fs::remove_all(e.path(), error);  // a build the last run did not finish
+             }
+         }
+         std::sort(libraries.begin(), libraries.end());
+diff --git a/runtime/src/live_build.cpp b/runtime/src/live_build.cpp
+index 3adacbe..eedb4b9 100644
+--- a/runtime/src/live_build.cpp
++++ b/runtime/src/live_build.cpp
+@@ -448,6 +448,40 @@ bool write_headers(const fs::path &include_dir, const std::vector<HeaderFile> &f
+ 
+ // ---------------------------------------------------------------------------------------------------------------- building
+ 
++std::string file_sum(const fs::path &file) {
++    std::ifstream in(file, std::ios::binary);
++    if (!in) return {};
++    std::uint64_t h = 0xCBF29CE484222325ull, size = 0;
++    std::vector<char> part(1 << 16);
++    while (in.read(part.data(), static_cast<std::streamsize>(part.size())) || in.gcount() > 0) {
++        h = fnv(h, part.data(), static_cast<std::size_t>(in.gcount()));
++        size += static_cast<std::uint64_t>(in.gcount());
++    }
++    return in.bad() ? std::string{} : std::to_string(size) + "-" + hex(h, 16);
++}
++
++static std::string sum_line(const fs::path &file, const fs::path &made_from) {
++    const std::string own = file_sum(file), from = made_from.empty() ? "-" : file_sum(made_from);
++    return own.empty() || from.empty() ? std::string{} : own + " " + from + " whole";   // the last word: the note itself is whole
++}
++
++static fs::path note_of(fs::path file) { return file += ".sum"; }
++
++bool note_sum(const fs::path &file, const fs::path &made_from) {
++    const std::string line = sum_line(file, made_from);
++    if (line.empty()) return false;
++    std::ofstream out(note_of(file), std::ios::binary | std::ios::trunc);
++    out << line;
++    out.close();
++    return static_cast<bool>(out);
++}
++
++bool kept(const fs::path &file, const fs::path &made_from) {
++    std::ifstream in(note_of(file), std::ios::binary);
++    std::string line;
++    return in && std::getline(in, line) && line == sum_line(file, made_from);
++}
++
+ bool compile_and_link(const Job &job, Timing &timing) {
+     Toolchain &tc = toolchain();
+     const fs::path log = job.work / "log.txt";
+@@ -458,7 +492,7 @@ bool compile_and_link(const Job &job, Timing &timing) {
+     };
+     std::vector<fs::path> objects;
+     std::vector<std::pair<Process, std::size_t>> running;
+-    std::size_t next = 0;
++    std::size_t next = 0, again = 0;
+     bool ok = true;
+     auto t = Clock::now();
+     const auto reap = [&] {
+@@ -488,12 +522,25 @@ bool compile_and_link(const Job &job, Timing &timing) {
+             ok = false;
+             if (job.cancel && job.cancel->load()) return;
+             say("the compiler stopped with code " + std::to_string(code) + " on " + ps2::os::utf8(job.sources[index].filename()) + ":" + log_tail(log, 6));
++        } else if (job.resume) {
++            fs::path object = job.sources[index];
++            note_sum(object.replace_extension(".o"), job.sources[index]);
+         }
+     };
+     while ((next < job.sources.size() && ok) || !running.empty()) {
+         if (job.cancel && job.cancel->load()) ok = false;
+         while (ok && next < job.sources.size() && running.size() < ((job.urgent && job.urgent->load()) ? std::max(job.jobs, job.jobs_urgent) : job.jobs) &&
+                !(job.hold && job.hold->load() > 0 && !(job.urgent && job.urgent->load()))) {
++            if (job.resume) {
++                fs::path object = job.sources[next];
++                object.replace_extension(".o");
++                if (kept(object, job.sources[next])) {
++                    objects.push_back(object);
++                    ++next;
++                    ++again;
++                    continue;
++                }
++            }
+             std::vector<std::string> args = {compiler};
+             args.insert(args.end(), job.flags.begin(), job.flags.end());
+             args.push_back(include);
+@@ -522,6 +569,7 @@ bool compile_and_link(const Job &job, Timing &timing) {
+         else if (ok && next < job.sources.size()) std::this_thread::sleep_for(std::chrono::milliseconds(20));   // held back: the game waits for another build
+     }
+     timing.compile = seconds_since(t);
++    if (again) say("an interrupted build goes on: " + std::to_string(again) + " of " + std::to_string(job.sources.size()) + " files were compiled before");
+     if (!ok) return false;
+ 
+     t = Clock::now();
+diff --git a/runtime/src/live_build.hpp b/runtime/src/live_build.hpp
+index 84e5a86..eeae833 100644
+--- a/runtime/src/live_build.hpp
++++ b/runtime/src/live_build.hpp
+@@ -76,6 +76,7 @@ struct Job {
+     std::size_t jobs = 2;
+     std::size_t jobs_urgent = 0;     // more at a time once `urgent` is set (the game waits: use the whole machine)
+     bool below_normal = true;        // the game comes first; a paused game (ee_live.cpp) compiles at normal priority
++    bool resume = false;             // true: an object that an earlier, interrupted job left here is used again if kept() says so. The folder must belong to these flags and this compiler
+     bool starve = true;              // false: a compile that gets no processor time does not switch the toolchain to normal priority by itself
+     const std::atomic<bool> *cancel = nullptr;  // set: stop at once (the compilers are ended, nothing more is said); the caller no longer wants the result
+     const std::atomic<int> *hold = nullptr;     // above 0: start no more compilers for now (the game waits for another build, which should have the processors); running ones go on
+@@ -89,6 +90,14 @@ struct Timing {
+ };
+ bool compile_and_link(const Job &job, Timing &timing);
+ 
++// What a file holds, as text (its size and a checksum); empty when it cannot be read.
++std::string file_sum(const fs::path &file);
++// The note beside a finished file, FILE.sum: what it holds and what the file it was made from holds. Written once the file is complete.
++bool note_sum(const fs::path &file, const fs::path &made_from = {});
++// Is the file whole, and made from what made_from holds now? A file that a compiler was still writing has no note, and one that a power cut
++// left short or empty does not hold what its note says.
++bool kept(const fs::path &file, const fs::path &made_from = {});
++
+ // The flags of a live library: C++20, the given optimisation level, and the instruction set options the runner itself was built with
+ // (the generated code must compute what the build's does, bit for bit).
+ std::vector<std::string> compile_flags(const std::string &optimisation);
+diff --git a/tests/live_resume.cpp b/tests/live_resume.cpp
+new file mode 100644
+index 0000000..e785b4c
+--- /dev/null
++++ b/tests/live_resume.cpp
+@@ -0,0 +1,116 @@
++// runtime/src/live_build.cpp: an interrupted build goes on with the files that are whole, and only with those. ninja ps2resumetest
++// The compiler is this program itself: as "-c SOURCE -o OBJECT" it copies the file and counts the call, as "-shared ... -o LIBRARY" it joins the objects.
++#include <cstdio>
++#include <cstdlib>
++#include <cstring>
++#include <filesystem>
++#include <fstream>
++#include <sstream>
++#include <string>
++#include <vector>
++
++#include "live_build.hpp"
++
++namespace fs = std::filesystem;
++namespace lb = ps2::live;
++
++static std::string read(const fs::path &p) {
++    std::ifstream in(p, std::ios::binary);
++    std::ostringstream all;
++    all << in.rdbuf();
++    return all.str();
++}
++static void write(const fs::path &p, const std::string &text) { std::ofstream(p, std::ios::binary | std::ios::trunc) << text; }
++
++static int compile(int argc, char **argv) {
++    fs::path out, source;
++    std::vector<fs::path> objects;
++    bool link = false;
++    for (int i = 1; i < argc; ++i) {
++        const std::string a = argv[i];
++        if (a == "-o") out = argv[++i];
++        else if (a == "-c") source = argv[++i];
++        else if (a == "-shared") link = true;
++        else if (a[0] != '-') objects.push_back(a);
++    }
++    if (link) {
++        std::string all;
++        for (const fs::path &o : objects) all += read(o);
++        write(out, all);
++        return 0;
++    }
++    const std::string text = read(source);
++    write(fs::path(out).replace_extension(".called"), "x");
++    if (text.find("error") != std::string::npos) return 1;
++    write(out, "object of " + text + "\n");
++    return 0;
++}
++
++static int failed = 0;
++static void expect(const char *what, std::size_t got, std::size_t want) {
++    std::printf("%s  %s: %zu\n", got == want ? "ok  " : "FAIL", what, got);
++    if (got != want) std::printf("      instead of %zu\n", want), ++failed;
++}
++
++int main(int argc, char **argv) {
++    if (argc > 1) return compile(argc, argv);
++    const fs::path work = fs::temp_directory_path() / "ps2resumetest";
++    fs::remove_all(work);
++    fs::create_directories(work);
++    lb::Job job;
++    for (int i = 0; i < 6; ++i) {
++        job.sources.push_back(work / ("part" + std::to_string(i) + ".cpp"));
++        write(job.sources.back(), "source " + std::to_string(i));
++    }
++    job.include_dir = job.work = work;
++    job.library = work / "library.out";
++    job.compiler = fs::absolute(argv[0]);
++#ifdef _WIN32
++    if (!fs::exists(job.compiler)) job.compiler += ".exe";
++#endif
++    job.resume = true;
++    job.say = [](const std::string &text) { std::printf("      %s\n", text.c_str()); };
++    const auto object = [&](int i) { return fs::path(job.sources[i]).replace_extension(".o"); };
++    const auto build = [&](bool good = true) {
++        for (int i = 0; i < 6; ++i) fs::remove(fs::path(job.sources[i]).replace_extension(".called"));
++        fs::remove(job.library);
++        lb::Timing timing;
++        const bool ok = lb::compile_and_link(job, timing);
++        if (ok != good) std::printf("FAIL  the build %s\n", ok ? "succeeded" : "failed"), ++failed;
++        std::size_t calls = 0;
++        for (int i = 0; i < 6; ++i) calls += fs::exists(fs::path(job.sources[i]).replace_extension(".called"));
++        return calls;
++    };
++    const auto library = [&] {
++        std::string all;
++        for (const fs::path &s : job.sources) all += "object of " + read(s) + "\n";
++        return read(job.library) == all;
++    };
++    expect("the first build compiles all files", build(), 6);
++    expect("the second none", build(), 0);
++    expect("its library is the same", library(), 1);
++    fs::remove(object(0).string() + ".sum");
++    expect("an object without its note, as an interrupted compiler leaves it", build(), 1);
++    fs::resize_file(object(1), 3);
++    expect("an object that was cut short", build(), 1);
++    { std::string t = read(object(2)); t[1] ^= 1; write(object(2), t); }
++    expect("an object of the right size with a wrong byte", build(), 1);
++    write(object(3).string() + ".sum", read(object(3).string() + ".sum").substr(0, 9));
++    expect("a note that was cut short", build(), 1);
++    write(job.sources[4], "source changed");
++    expect("a source that changed", build(), 1);
++    expect("its library holds the change", library(), 1);
++    fs::remove(object(5));
++    expect("an object that is gone", build(), 1);
++    write(job.sources[5], "an error");
++    job.jobs = 1;
++    for (int i = 3; i < 6; ++i) fs::remove(object(i));
++    build(false);
++    write(job.sources[5], "source 5");
++    expect("after a failed build only what it did not finish", build(), 1);
++    job.resume = false;
++    expect("without the setting everything", build(), 6);
++    expect("and its library is right", library(), 1);
++    fs::remove_all(work);
++    return failed != 0;
++}
