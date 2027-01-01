@@ -239,7 +239,7 @@ class Player(unittest.TestCase):
             source.mkdir(parents=True)
             for name in ("a.cpp", "b.cpp", "c.cpp", "a.o", "a.hpp"):
                 (source / name).write_text("")
-            (Path(temp) / "1a2c-19a.so").write_text("")
+            (Path(temp) / ("1a2c-19a" + desktop.LIB)).write_text("")  # .dll on Windows
             self.assertEqual(desktop.translated(Path(temp)), (1, 1, 3))  # libraries, files compiled, files
 
     def test_the_unseen_race_shows_how_far_it_is(self):
