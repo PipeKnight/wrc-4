@@ -45,7 +45,8 @@ If something fails, the newest file in the folder `logs` says why.
 **The data folder** holds everything of the game: memory card, keys, quick saves, logs, the compiler and the compiled game. On Windows it takes about 0.6 GB
 after the setup, which needs 2.5 GB free while it runs. Deleting it removes the game. The program says at the start where it is.
 
-- **Windows, from 1.0.4 on:** the first start asks for the folder, shows the free space of the drive and suggests `WRC4Recomp` beside the program.
+- **Windows:** a window asks for the disc image and a few settings. Once it is switched off, it comes back with `--settings` or Ctrl held at the start.
+  The first start also asks for the folder, shows the free space of the drive and suggests `WRC4Recomp` beside the program.
   If you have played an older version, its folder stays in use: `%LOCALAPPDATA%\WRC4Recomp`. To move it, hold Shift while you start the program,
   or start it with `--move`. A small file `WRC4Recomp.txt` in `%LOCALAPPDATA%` only notes the folder, so that a newer program finds it.
   `--where` lists where everything is.
@@ -55,6 +56,8 @@ after the setup, which needs 2.5 GB free while it runs. Deleting it removes the 
 
 On Linux and macOS, `WRC4_DATA` or `--data-dir` names another folder. Graphics drivers keep their own stores of finished graphics programs elsewhere.
 
+- On Windows the start window has full screen, the resolution, VSync, the kind of controls and the graphics interface. "As set in the F1 menu" leaves a choice
+  to the game's own menu.
 - **F1**, or Select and Start together, opens the menu: quick saves, picture, resolution, keys, quit. A note at the start says so.
 - The keyboard has new keys since 1.0.0, made for driving. A `keys.ini` with changed keys stays as it is; otherwise the new keys replace the
   old ones at the next start. F1, Change keys changes them. They expect the standard layout in the game's own controller menu.

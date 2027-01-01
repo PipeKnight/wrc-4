@@ -13,6 +13,10 @@
   an hour without a new picture, program, file or log line ends them. Looks are counted, not the clock, which also runs while the computer sleeps. The limit for preparing the graphics card (ten minutes) counts from the last log line, too; a stop there only makes
   the first start longer. Found in Tourist Trophy. Tried with a made-up game and a made-up clock (`tests/test_tools.py`); the old code fails these tests. **Open:** a setup on a computer that really is this slow. The engine itself still gives up when one batch of
   vector programs takes ten minutes.
+- **A start window on Windows.** It asks for the disc image and offers full screen, resolution, VSync, controls and the graphics interface, all options that `tools/desktop.py` already had. The choices are kept in `start.txt` in the data folder. It can be
+  switched off and comes back with Ctrl or `--settings`. `packaging/StartWindow.cs` is the file of my WRC II Extreme port, unchanged (e14a55c); what it offers was first in WRC: Rally Evolved. An option on the command line, as RecompLauncher gives them, never opens it.
+  Tried on Windows 11 with the program built from the sources and stand-ins for the build tools and the game (`tests/windows_folder.py`, `tests/windows_launcher.py`): every choice reaches the game, a wrong image is refused, and choosing and moving the
+  folder work as before. **Open:** the window of a finished package with the real game, and other display scalings.
 - Esc presses Start and Triangle together. In WRC II Extreme that changed the view at every pause. Here Esc has been Start alone since the driving keys, so nothing changes.
 
 ## 2027-01-01 · Version 1.0.4, published

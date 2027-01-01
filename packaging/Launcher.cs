@@ -1,5 +1,6 @@
 // The Windows entry point: unpacks the support files, installs the pinned build tools on first use and starts tools/desktop.py.
-// Adapted from my Tourist Trophy port. GameFolder.cs decides where the files go when nobody says it with --data-dir.
+// Adapted from my Tourist Trophy port. GameFolder.cs decides where the files go when nobody says it with --data-dir. StartWindow.cs asks for the disc
+// image and the settings when the program is started without options.
 using System;
 using System.Collections.Generic;
 using System.ComponentModel;
@@ -204,6 +205,16 @@ class Launcher {
         }
     }
 
+    const string Settings = "start.txt";
+    static readonly StartWindow window = new StartWindow(Title, "Your WRC 4 disc image (Europe, SCES-52389), .iso",
+        "16:9 in the game: Options, Game Options, Visual, Aspect Ratio.\r\nEverything else, such as the keys and the look of the picture, is in the menu under F1 while you play.", WrongDisc,
+        new StartWindow.Setting("display", "Display", "Window", "Full screen|--fullscreen"),
+        new StartWindow.Setting("resolution", "Resolution", "As set in the F1 menu", "Auto: 2x, and 1x if that is too slow|--scale auto", "1x, as on the PS2: the fastest|--scale 1",
+            "2x|--scale 2", "3x|--scale 3", "4x, for strong graphics cards|--scale 4", "1x with fewer threads, for weak processors|--scale low-spec"),
+        new StartWindow.Setting("vsync", "VSync", "As set in the F1 menu", "On: no tearing|--vsync on", "Off: less delay|--vsync off"),
+        new StartWindow.Setting("controls", "Controls", "Controller or keyboard", "Controller with the triggers as pedals|--controls racing-triggers", "Steering wheel and pedals|--controls wheel"),
+        new StartWindow.Setting("graphics", "Graphics", "Automatic", "Direct3D 12|--api dx12", "Vulkan|--api vulkan"));
+
     static string Option(List<string> args, string name) {
         int i = args.IndexOf(name);
         return i >= 0 && i + 1 < args.Count ? args[i + 1] : null;
@@ -220,6 +231,7 @@ class Launcher {
         if (args.Contains("--help") || args.Contains("-h")) {
             Console.WriteLine(Title + " --disc IMAGE [--inspect-disc | --prepare | --direct]");
             Console.WriteLine("  IMAGE is your own WRC 4 disc (Europe, SCES-52389): .iso");
+            Console.WriteLine("  --settings shows the start window, also when it is switched off");
             Console.WriteLine("  --move [DIR] moves the game's files to another folder; without DIR a window asks for it");
             Console.WriteLine("  --where lists where the game's files are");
             Console.WriteLine("  [--data-dir DIR] [--setup-dir DIR] [--jobs N] [--cpu auto|avx2|sse4.1|sse2] [--frames N] [--no-card]");
@@ -228,7 +240,7 @@ class Launcher {
             Console.WriteLine("  [--api auto|dx12|vulkan|software] [--presentation standard|sdl]");
             return 0;
         }
-        bool interactive = args.Count == 0;
+        bool asked = args.Remove("--settings"), interactive = args.Count == 0;
         // A launcher starts the finished game: no empty console window of our own beside it. One that somebody else uses, such as a terminal, stays.
         bool quiet = args.Contains("--direct") && GetConsoleProcessList(new uint[2], 2) < 2;
         if (quiet) FreeConsole();
@@ -254,17 +266,12 @@ class Launcher {
             if (args.Contains("--move") || (interactive && data != null && Control.ModifierKeys == Keys.Shift)) return Move(folder, data, Option(args, "--move"));
             if (data == null && !interactive) data = folder.Usual;
             string remembered = data == null ? null : Path.Combine(data, "disc.txt");
-            if (interactive) {  // the disc image of the last time, or ask
+            if (interactive) {  // the disc image and the settings of the last time, or ask
                 string image = File.Exists(remembered) ? File.ReadAllText(remembered).Trim() : "";
-                if (!File.Exists(image)) {
-                    using (var dialog = new OpenFileDialog()) {
-                        dialog.Title = "Select your WRC 4 disc image (Europe, SCES-52389)";
-                        dialog.Filter = "PS2 disc image|*.iso";
-                        if (dialog.ShowDialog() != DialogResult.OK) return 0;
-                        image = dialog.FileName;
-                    }
-                }
+                if (data != null) window.Load(Path.Combine(data, Settings));
+                if ((window.Always || asked || Control.ModifierKeys == Keys.Control || !File.Exists(image)) && !window.Show(ref image)) return 0;
                 args.AddRange(new[] {"--disc", image});
+                args.AddRange(window.Arguments());
             }
             string disc = Option(args, "--disc");
             if (disc == null && !args.Contains("--inspect-disc") && File.Exists(remembered)) {  // only options given: the disc image of the last time
@@ -289,11 +296,13 @@ class Launcher {
                 }
                 Directory.CreateDirectory(data);
                 File.WriteAllText(Path.Combine(data, "disc.txt"), disc);
+                window.Save(Path.Combine(data, Settings));
                 File.WriteAllText(Path.Combine(data, "About this folder.txt"), About);
             }
             if (!named) {  // temporary files, those of the build tools and of the game included, stay in the one folder as well
                 Console.WriteLine("The game's files are in " + data);
                 if (interactive) Console.WriteLine("To move them, hold Shift while you start this program, or start it with --move.");
+                if (interactive && !window.Always) Console.WriteLine("To see the start window again, hold Ctrl while you start this program, or start it with --settings.");
                 tmp = GameFolder.Temporary(data, out held);
                 Environment.SetEnvironmentVariable("TEMP", tmp);
                 Environment.SetEnvironmentVariable("TMP", tmp);
@@ -363,7 +372,8 @@ class Launcher {
 
     const string About = Title + "\r\n\r\nEverything of the game is in this folder: memory card, keys, quick saves, logs, the build tools and the compiled game.\r\n" +
         "To remove the game, delete this folder. " + Files + ".txt beside it, or in %LOCALAPPDATA%, only says where the folder is.\r\n" +
-        "To move it, hold Shift while you start the program, or start the program with --move.\r\n";
+        "To move it, hold Shift while you start the program, or start the program with --move.\r\n" +
+        "To see the start window again after switching it off, hold Ctrl while you start the program, or start the program with --settings.\r\n";
 
     static int Move(GameFolder folder, string from, string to) {
         if (from == null || !Directory.Exists(from)) throw new IOException("There are no files of the game to move yet.");

@@ -1,6 +1,6 @@
 """Windows only: where does the program of the package put its files? No game data.
 
-The real packaging/Launcher.cs and GameFolder.cs are compiled with a stand-in for the tool installer, which brings a made-up python.exe. That writes
+The real packaging/Launcher.cs, GameFolder.cs and StartWindow.cs are compiled with a stand-in for the tool installer, which brings a made-up python.exe. That writes
 down what it was given. The windows are read and used by messages, as a player would with the mouse. The folder has another name than the
 game's own, so an installation on this computer is left alone."""
 import ctypes
@@ -114,7 +114,7 @@ started = []
 class Program:
     """The launcher, started as by a double-click, and what it does until it ends."""
     def __init__(self, program, report, *options, **more):
-        self.report = report
+        self.report, self.options = report, options
         report.unlink(missing_ok=True)
         self.out = report.with_suffix(".out")
         with self.out.open("wb") as stream:
@@ -123,28 +123,38 @@ class Program:
         started.append(self.process)
 
     def window(self, what, seconds=60):
-        """The next window: 'disc' is the choice of a file, 'folder' our own one, 'message' a message box."""
+        """The next window: 'start' has the disc image and the settings, 'folder' asks where the files go, 'message' is a message box."""
         end = time.monotonic() + seconds
         while time.monotonic() < end and self.process.poll() is None:
             for window in windows(self.process.pid):
-                inner = [kind(part) for part in parts(window)]
-                if what == ("folder" if "WindowsForms" in kind(window) else "disc" if any("Edit" in name for name in inner) else "message") and len(inner) > 1:
+                inner = [text(part) for part in parts(window)]
+                if what == ("message" if "WindowsForms" not in kind(window) else "start" if "Start the game" in inner else "folder") and len(inner) > 1:
                     time.sleep(0.5)
                     return window
             time.sleep(0.1)
         said = self.out.read_text(errors="replace")
         raise SystemExit(f"No window '{what}'; exit {self.process.poll()}, windows {[(kind(w), text(w), [(kind(p), text(p)) for p in parts(w)]) for w in windows(self.process.pid)]}\n{said}")
 
+    def controls(self):
+        """The start window, its field for the image, its boxes with their texts, its buttons and its texts."""
+        window = self.window("start")
+        every = parts(window)
+        return window, next(p for p in every if "EDIT" in kind(p).upper() and "COMBO" not in kind(user.GetParent(p)).upper()), [p for p in every if "COMBOBOX" in kind(p).upper()], \
+            {text(p): p for p in every if "BUTTON" in kind(p).upper()}, lambda: "\n".join(text(p) for p in every if "STATIC" in kind(p).upper())
+
     def choose_disc(self, disc):
-        window = self.window("disc")
-        for part in parts(window):
-            above = user.GetParent(part)
-            ids = [user.GetDlgCtrlID(part), user.GetDlgCtrlID(above), user.GetDlgCtrlID(user.GetParent(above))]
-            if kind(part) == "Edit" and {1148, 1152} & set(ids):
-                user.SendMessageTimeoutW(part, 0x0C, 0, ctypes.create_unicode_buffer(str(disc)), 2, 5000, None)  # WM_SETTEXT
-                user.PostMessageW(window, 0x111, 1, 0)  # WM_COMMAND, IDOK
+        window, field, _, buttons, _ = self.controls()
+        self.write(field, disc)
+        self.press(buttons["Start the game"])
+
+    def go(self):
+        """A later start: the window knows the image. Nothing to do when it is switched off."""
+        end = time.monotonic() + 60
+        while time.monotonic() < end and self.process.poll() is None and not self.report.exists():
+            if any("Start the game" in map(text, parts(w)) for w in windows(self.process.pid)):
+                self.press(self.controls()[3]["Start the game"])
                 return
-        raise SystemExit(f"The file window has no field for the name: {[(kind(p), user.GetDlgCtrlID(p)) for p in parts(window)]}")
+            time.sleep(0.1)
 
     def folder(self):
         """Our window: its field, its buttons and its texts."""
@@ -167,7 +177,9 @@ class Program:
         user.PostMessageW(window, 0x10, 0, 0)  # WM_CLOSE
         return said
 
-    def end(self):
+    def end(self, later=True):
+        if later and not self.options:
+            self.go()
         try:
             code = self.process.wait(60)
         except subprocess.TimeoutExpired:
@@ -175,6 +187,17 @@ class Program:
             raise SystemExit(f"The program waits. Its windows: {shown}\n{self.out.read_text(errors='replace')}")
         got = self.report.read_text(encoding="utf-8").splitlines() if self.report.is_file() else [None] * 4
         return code, *got, self.out.read_text(errors="replace")
+
+
+def picture(window):
+    """TEST_WINDOW=FILE.bmp keeps what the window looks like."""
+    if not os.environ.get("TEST_WINDOW"):
+        return
+    script = ("Add-Type -AssemblyName System.Drawing; Add-Type 'using System; using System.Runtime.InteropServices; public class W { [DllImport(\"user32.dll\")] public static extern bool PrintWindow(IntPtr w, IntPtr d, uint f);"
+              " [DllImport(\"user32.dll\")] public static extern bool GetWindowRect(IntPtr w, int[] r); }'; $r = New-Object int[] 4; [void][W]::GetWindowRect([IntPtr]" + str(window) + ", $r);"
+              " $b = New-Object Drawing.Bitmap ($r[2]-$r[0]), ($r[3]-$r[1]); $g = [Drawing.Graphics]::FromImage($b); $d = $g.GetHdc(); [void][W]::PrintWindow([IntPtr]" + str(window) + ", $d, 2);"
+              " $g.ReleaseHdc($d); $b.Save($env:TEST_WINDOW)")
+    subprocess.run(["powershell.exe", "-NoProfile", "-NonInteractive", "-Command", script], stdin=subprocess.DEVNULL, check=False)
 
 
 def enabled(window):
@@ -204,7 +227,7 @@ def compiled(temp, output, *changes):
     if WINE:  # it has no PowerShell of its own that could run the installer
         changes += (r"WindowsPowerShell\v1.0\powershell.exe", os.environ["TEST_POWERSHELL"]),
     sources = []
-    for name in ("Launcher.cs", "GameFolder.cs"):
+    for name in ("Launcher.cs", "GameFolder.cs", "StartWindow.cs"):
         source = (ROOT / "packaging" / name).read_text(encoding="utf-8").replace("@NUMBER@", "1.0.0").replace("@VERSION@", "1.0.0").replace('"WRC4Recomp"', f'"{NAME}"')
         for old, new in changes:
             source = source.replace(old, new)
@@ -217,7 +240,7 @@ def compiled(temp, output, *changes):
 
 
 def first(temp, other, report, disc, note, usual, built):
-    """The first start, the later ones, and the start from RecompLauncher."""
+    """The first start with its settings, the later ones, and the start from RecompLauncher."""
     home = other / "Spiele für mich & mehr [1]"
     home.mkdir(parents=True)
     program = home / "Game.exe"
@@ -244,7 +267,7 @@ def first(temp, other, report, disc, note, usual, built):
     run.choose_disc(disc)
     field, buttons, said = run.folder()
     run.press(buttons["Use this folder"])
-    code, data, used, _, options, out = run.end()
+    code, data, used, _, options, out = run.end(False)
     check("the game is set up beside the program", code == 0 and data == str(beside), (code, data, out))
     check("temporary files lie in the same folder and are gone afterwards", used and Path(used).parent == beside / "cache/temp" and not os.listdir(beside / "cache/temp"), used)
     check("the program says where the files are", "The game's files are in " in out and NAME in out, out)
@@ -255,9 +278,45 @@ def first(temp, other, report, disc, note, usual, built):
     if cmake:  # CMake reads its own folder as a pattern, so brackets in it need care
         shutil.copytree(Path(cmake).resolve().parents[1], beside / "cache/portable/cmake", dirs_exist_ok=True, ignore=shutil.ignore_patterns("doc", "man", "Help"))
     code, data, _, configured, _, out = Program(program, report, **({"TEST_PROJECT": str(project)} if cmake else {})).end()
-    check("the second start asks nothing", code == 0 and data == str(beside), (code, data, out))
+    check("the second start asks for no folder", code == 0 and data == str(beside), (code, data, out))
     check("a start that was ended by force leaves nothing for good", not os.listdir(beside / "cache/temp"), os.listdir(beside / "cache/temp"))
     check("CMake works from a folder with brackets", not cmake or configured == "exit 0", (configured, out)) if cmake else print("not tried: CMake is not on this computer")
+
+    def pick(box, entry):
+        user.SendMessageTimeoutW(box, 0x14E, entry, None, 2, 5000, None)  # CB_SETCURSEL
+    run = Program(program, report)
+    window, field, boxes, buttons, said = run.controls()
+    check("the start window knows the disc image", text(field) == str(disc), text(field))
+    check("it has the five settings and says where 16:9 is", len(boxes) == 5 and all(name in said() for name in ("Display", "Resolution", "VSync", "Controls", "Graphics", "Aspect Ratio")), (len(boxes), said()))
+    check("at first every setting is the one without an option", [text(box) for box in boxes] == ["Window", "As set in the F1 menu", "As set in the F1 menu", "Controller or keyboard", "Automatic"], [text(box) for box in boxes])
+    run.write(field, temp / "nothing.iso")
+    run.press(buttons["Start the game"])
+    check("an image that is not there is said, and the window stays", "no such file" in said() and run.process.poll() is None, said())
+    run.write(field, temp / "support.zip")
+    run.press(buttons["Start the game"])
+    check("so is a file that is no disc image", "not a PlayStation 2 disc image" in said() and run.process.poll() is None, said())
+    run.write(field, f'"{disc}"')  # as Explorer copies a path
+    for box, entry in zip(boxes, (1, 3, 2, 1, 2)):
+        pick(box, entry)
+    picture(window)
+    run.press(buttons["Show this window at every start"])
+    run.press(buttons["Start the game"])
+    chosen = "|--fullscreen|--scale|2|--vsync|off|--controls|racing-triggers|--api|vulkan"
+    code, data, _, _, options, out = run.end(False)
+    check("the chosen settings reach the game", code == 0 and options.endswith(f"--disc|{disc}{chosen}"), (code, options, out))
+    check("the program says how the window comes back", "hold Ctrl" in out and "--settings" in out, out)
+    run = Program(program, report)
+    code, data, _, _, options, out = run.end(False)
+    check("switched off, the window stays away and the settings stay", code == 0 and options.endswith(f"--disc|{disc}{chosen}"), (code, options, out))
+    run = Program(program, report, "--settings")
+    window, field, boxes, buttons, said = run.controls()
+    check("--settings shows it with the chosen settings", [text(box) for box in boxes] == ["Full screen", "2x", "Off: less delay", "Controller with the triggers as pedals", "Vulkan"], [text(box) for box in boxes])
+    run.press(buttons["Quit"])
+    before = (beside / "start.txt").read_bytes()
+    check("closed without a start, nothing changes", run.process.wait(60) == 0 and (beside / "start.txt").read_bytes() == before)
+    (beside / "start.txt").write_text("window = on\nresolution = --scale 64\nnothing known\nsounds = loud\n")
+    code, data, _, _, options, out = Program(program, report).end()
+    check("what a file of another version says and this one does not know is left out", code == 0 and options.endswith(f"--disc|{disc}"), (code, options, out))
 
     newer = temp / "Downloads"
     newer.mkdir()
@@ -329,6 +388,7 @@ def moving_parts(temp, other, report, disc, note, usual, built):
     shutil.copy(os.environ["TEST_PYTHON"], game)
     before = tree(usual)
     run = Program(alone / "Game.exe", report, TEST_GAME=str(game))
+    run.go()
     pids = [game.with_name("ps2run.exe.python"), game.with_name("ps2run.exe.pid")]
     end = time.monotonic() + 60
     while time.monotonic() < end and not (pids[1].is_file() and pids[1].read_text().strip()):
@@ -432,7 +492,7 @@ def refusing(temp, other, report, disc, note, usual, built):
         field, buttons, said = run.folder()
         check("beside a program in such a folder the usual place is suggested", text(field) == str(usual), (text(field), shown))
         run.press(buttons["Use this folder"])
-        code, data, _, _, _, out = run.end()
+        code, data, _, _, _, out = run.end(False)
         check("and works", code == 0 and data == str(usual) and not note.exists(), (code, data, out))
         deny(alone, False)
 
