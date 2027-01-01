@@ -1,6 +1,15 @@
 # WRC 4 — status
 
-## After 1.0.3, not released yet
+## Since 1.0.4, not released yet
+
+Nothing so far.
+
+## 2027-01-01 · Version 1.0.4, published
+
+1.0.4 is out since 1 January 2027, built from `298afc0`. The published files were downloaded again and are the checked ones. Checked on Linux with the real disc: the update over the published 1.0.3 keeps card, changed keys and quick save, 66 of 66 pictures of a
+saved game are the same, the sound of a drive of 26 seconds too. One of its 26 pictures differs in 10 of 783,360 colour values: 85 corners have a depth one step lower and a few lie a sixteenth of a pixel elsewhere, as the change of the vector unit's reciprocal makes
+them. Ten starts with the settings of RecompLauncher, a setup that fails, a second start and another disc passed. The finished Windows program passed a whole setup, clean-up, move and starts under Wine. Not tested: real Windows, AMD or Intel cards, the Mac package
+beyond its files, a start from RecompLauncher itself. What is new since 1.0.3:
 
 **Choice of the folder on Windows.** The first start asks where the game's files go; before, they went to `%LOCALAPPDATA%` on drive C. `packaging/GameFolder.cs` and `tests/windows_folder.py` are those of my The Fast and the Furious port (7339adb, bfea995).
 The program looks beside itself, then for the noted folder, then at the place of the older versions, which stays in use without a question. `--move` or Shift at the start moves everything, `--where` lists it. With `--data-dir`, as RecompLauncher starts the game,
