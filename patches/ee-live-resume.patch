@@ -267,7 +267,7 @@ new file mode 100644
 index 0000000..e785b4c
 --- /dev/null
 +++ b/tests/live_resume.cpp
-@@ -0,0 +1,116 @@
+@@ -0,0 +1,139 @@
 +// runtime/src/live_build.cpp: an interrupted build goes on with the files that are whole, and only with those. ninja ps2resumetest
 +// The compiler is this program itself: as "-c SOURCE -o OBJECT" it copies the file and counts the call, as "-shared ... -o LIBRARY" it joins the objects.
 +#include <cstdio>
@@ -278,6 +278,10 @@ index 0000000..e785b4c
 +#include <sstream>
 +#include <string>
 +#include <vector>
++#ifdef _WIN32
++#include <windows.h>
++#include <shellapi.h>
++#endif
 +
 +#include "live_build.hpp"
 +
@@ -292,16 +296,35 @@ index 0000000..e785b4c
 +}
 +static void write(const fs::path &p, const std::string &text) { std::ofstream(p, std::ios::binary | std::ios::trunc) << text; }
 +
-+static int compile(int argc, char **argv) {
++// The program itself and its arguments. Windows turns letters that its code page lacks into others in argv, so they are asked for there.
++static std::vector<fs::path> arguments(int argc, char **argv) {
++    std::vector<fs::path> all;
++#ifdef _WIN32
++    std::wstring self(32768, L'\0');
++    self.resize(GetModuleFileNameW(nullptr, self.data(), static_cast<DWORD>(self.size())));
++    all.push_back(self);
++    int count = 0;
++    wchar_t **wide = CommandLineToArgvW(GetCommandLineW(), &count);
++    for (int i = 1; wide && i < count; ++i) all.push_back(wide[i]);
++    LocalFree(wide);
++    (void)argc, (void)argv;
++#else
++    all.push_back(fs::absolute(argv[0]));
++    for (int i = 1; i < argc; ++i) all.push_back(argv[i]);
++#endif
++    return all;
++}
++
++static int compile(const std::vector<fs::path> &args) {
 +    fs::path out, source;
 +    std::vector<fs::path> objects;
 +    bool link = false;
-+    for (int i = 1; i < argc; ++i) {
-+        const std::string a = argv[i];
-+        if (a == "-o") out = argv[++i];
-+        else if (a == "-c") source = argv[++i];
++    for (std::size_t i = 1; i < args.size(); ++i) {
++        const fs::path &a = args[i];
++        if (a == "-o") out = args[++i];
++        else if (a == "-c") source = args[++i];
 +        else if (a == "-shared") link = true;
-+        else if (a[0] != '-') objects.push_back(a);
++        else if (!a.empty() && a.native()[0] != '-') objects.push_back(a);
 +    }
 +    if (link) {
 +        std::string all;
@@ -323,9 +346,11 @@ index 0000000..e785b4c
 +}
 +
 +int main(int argc, char **argv) {
-+    if (argc > 1) return compile(argc, argv);
-+    const fs::path work = fs::temp_directory_path() / "ps2resumetest";
-+    fs::remove_all(work);
++    const std::vector<fs::path> args = arguments(argc, argv);
++    if (args.size() > 1) return compile(args);
++    std::setvbuf(stdout, nullptr, _IONBF, 0);  // what was checked is seen even if the program ends in the middle
++    const fs::path top = fs::temp_directory_path() / "ps2resumetest", work = top / u8"a folder \u0141 \u0418";  // in no code page of Windows together
++    fs::remove_all(top);
 +    fs::create_directories(work);
 +    lb::Job job;
 +    for (int i = 0; i < 6; ++i) {
@@ -334,13 +359,11 @@ index 0000000..e785b4c
 +    }
 +    job.include_dir = job.work = work;
 +    job.library = work / "library.out";
-+    job.compiler = fs::absolute(argv[0]);
-+#ifdef _WIN32
-+    if (!fs::exists(job.compiler)) job.compiler += ".exe";
-+#endif
++    job.compiler = args[0];
 +    job.resume = true;
 +    job.say = [](const std::string &text) { std::printf("      %s\n", text.c_str()); };
 +    const auto object = [&](int i) { return fs::path(job.sources[i]).replace_extension(".o"); };
++    const auto note = [&](int i) { return object(i) += ".sum"; };
 +    const auto build = [&](bool good = true) {
 +        for (int i = 0; i < 6; ++i) fs::remove(fs::path(job.sources[i]).replace_extension(".called"));
 +        fs::remove(job.library);
@@ -359,13 +382,13 @@ index 0000000..e785b4c
 +    expect("the first build compiles all files", build(), 6);
 +    expect("the second none", build(), 0);
 +    expect("its library is the same", library(), 1);
-+    fs::remove(object(0).string() + ".sum");
++    fs::remove(note(0));
 +    expect("an object without its note, as an interrupted compiler leaves it", build(), 1);
 +    fs::resize_file(object(1), 3);
 +    expect("an object that was cut short", build(), 1);
 +    { std::string t = read(object(2)); t[1] ^= 1; write(object(2), t); }
 +    expect("an object of the right size with a wrong byte", build(), 1);
-+    write(object(3).string() + ".sum", read(object(3).string() + ".sum").substr(0, 9));
++    write(note(3), read(note(3)).substr(0, 9));
 +    expect("a note that was cut short", build(), 1);
 +    write(job.sources[4], "source changed");
 +    expect("a source that changed", build(), 1);
@@ -381,6 +404,6 @@ index 0000000..e785b4c
 +    job.resume = false;
 +    expect("without the setting everything", build(), 6);
 +    expect("and its library is right", library(), 1);
-+    fs::remove_all(work);
++    fs::remove_all(top);
 +    return failed != 0;
 +}

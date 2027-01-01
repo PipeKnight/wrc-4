@@ -4,7 +4,8 @@
 
 - **The long translation goes on where the setup was interrupted.** It compiles a few very big libraries, ten minutes to an hour, and began again from nothing each time. `patches/ee-live-resume.patch` names the files after what they are made from and no longer after
   the time of day, so that a compiler cache can know them, and notes a checksum with every finished file and library. `tools/desktop.py` keeps the folder; only what agrees with its checksum is used again. In the game itself nothing of an interrupted
-  translation is kept, as before. The bar now moves with every big library; it stood still after the first. `ps2resumetest` needs no game and no compiler, and the check of the packages runs it on all three systems.
+  translation is kept, as before. The bar now moves with every big library; it stood still after the first. `ps2resumetest` needs no game and no compiler, and the check of the packages runs it on all three systems. On Windows it works in a folder whose letters the
+  system's code page lacks, and is itself started from one, as on GitHub: there the first form of the test did not find its own program. The resuming was right.
   Seen with the real disc on Linux, without a compiler cache: ended by force after 1,050 seconds and again after as long, it was ready in the third part; 3 libraries and 171 of 180 files were
   kept the first time, 27 libraries and 99 of 164 files the second, a file that I had cut short on purpose was made again, no program went on alone, and nothing unfinished was left. Before, five parts of this length always began at the first file.
   A saved game then gave the same 66 pictures as in 1.0.4, and nothing was translated again.
