@@ -240,7 +240,7 @@ class Player(unittest.TestCase):
             for name in ("a.cpp", "b.cpp", "c.cpp", "a.o", "a.hpp"):
                 (source / name).write_text("")
             (Path(temp) / "1a2c-19a.so").write_text("")
-            self.assertEqual(desktop.translated(Path(temp)), (1, 3))
+            self.assertEqual(desktop.translated(Path(temp)), (1, 1, 3))  # libraries, files compiled, files
 
     def test_the_unseen_race_shows_how_far_it_is(self):
         """A stand-in for the runner writes pictures and compiles two programs."""
@@ -273,8 +273,52 @@ class Player(unittest.TestCase):
         self.assertIn("2 more vector programs ready", said.getvalue())
 
     def test_a_program_that_never_ends_is_stopped(self):
-        with self.assertRaises(subprocess.TimeoutExpired):
-            desktop.watch([sys.executable, "-c", "import time; time.sleep(60)"], None, subprocess.DEVNULL, lambda: None, timeout=1)
+        with tempfile.TemporaryFile() as log, self.assertRaises(subprocess.TimeoutExpired):
+            desktop.watch([sys.executable, "-c", "import time; time.sleep(60)"], None, log, lambda: None, timeout=1)
+
+    def watched(self, sign, looks):
+        """How many seconds a made-up program lasts under desktop.watch(): sign(second) is what look() sees, `looks` when it ends by itself. The clock jumps as if the computer slept."""
+        now = [0]
+
+        class Part:
+            def wait(self, seconds):
+                now[0] += 1
+                if now[0] >= looks:
+                    return 0
+                raise subprocess.TimeoutExpired("game", seconds)
+        with tempfile.TemporaryFile() as log, mock.patch.object(desktop.together, "started", lambda *_, **__: contextlib.nullcontext(Part())), \
+                mock.patch.object(desktop.time, "monotonic", lambda: now[0] * 1e5):
+            try:
+                desktop.watch(["game"], None, log, lambda: sign(now[0], log))
+                return now[0], "ready"
+            except subprocess.TimeoutExpired:
+                return now[0], "stopped"
+
+    def test_only_an_hour_without_a_sign_of_life_ends_a_step(self):
+        def line(second, log):
+            if second % 3000 == 0:
+                log.write(b"a line\n")
+                log.flush()
+        self.assertEqual(self.watched(lambda second, log: second // 100, 30000), (30000, "ready"))  # a picture every 100 seconds, for more than eight hours
+        self.assertEqual(self.watched(line, 30000), (30000, "ready"))  # only the log moves
+        self.assertEqual(self.watched(lambda second, log: min(second, 5000) // 100, 30000), (5000 + 3600, "stopped"))  # the last news came in second 5000
+
+    def test_a_slow_translation_is_not_ended(self):
+        """More than three hours, a file every 1000 seconds; then one that stands still."""
+        for still, looks in ((False, 24000), (True, 2000 + 7200)):
+            now = [0]
+
+            def poll():
+                now[0] += 1
+                return 1 if now[0] >= 24000 else None  # it ends with an error, so nothing after the translation is tried here
+            game = mock.Mock(poll=poll, returncode=1)
+            with tempfile.TemporaryDirectory() as temp, contextlib.redirect_stdout(io.StringIO()), mock.patch.object(desktop.time, "sleep"), \
+                    mock.patch.object(desktop, "environment", return_value={}), mock.patch.object(desktop.time, "monotonic", lambda: now[0] * 1e5), \
+                    mock.patch.object(desktop, "translated", lambda _: (0, min(now[0], 2000 if still else 10 ** 9) // 2000, 100)), \
+                    mock.patch.object(desktop.together, "started", lambda *_, **__: contextlib.nullcontext(game)):
+                with self.assertRaisesRegex(RuntimeError, "stood still for an hour" if still else "could not be translated"):
+                    desktop.unpack(Path(temp), ["game"], "clang++", 1)
+            self.assertAlmostEqual(now[0], looks, delta=2)
 
     def test_a_second_start_waits_for_a_setup_but_not_for_a_game(self):
         """The first one is another process that holds the real lock."""

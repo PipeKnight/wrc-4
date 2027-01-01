@@ -219,6 +219,18 @@ def translated(folder):
     return len(list(folder.glob("*" + LIB))), files.count(".o"), files.count(".cpp")
 
 
+class Patience:
+    """Says when a program has shown nothing new for too long. Every new picture, program, file or log line counts, and how long it runs altogether
+    never does: a slow computer needs hours. Looks are counted, not the clock, which also runs while the computer sleeps."""
+    def __init__(self, looks):
+        self.looks, self.still, self.seen = looks, 0, None
+
+    def over(self, *signs):
+        self.still = self.still + 1 if signs == self.seen else 0
+        self.seen = signs
+        return self.still >= self.looks
+
+
 def unpack(slot, command, compiler, jobs):
     """Start the game for a second without a window. It unpacks itself; the runner translates it, which takes minutes, and writes the
     memory out, where tools/vu0.py and tools/vu1.py find the programs of the vector units."""
@@ -230,15 +242,15 @@ def unpack(slot, command, compiler, jobs):
         with log.open("wb") as stream, together.started(
                 [*command, "--game-dir", temp, "--quick-dir", temp, "--no-record", "--misses", Path(temp) / "misses.txt", "--rtc", "17000",
                  "--frames", str(vu0.FRAMES)], env=env, stdout=stream, stderr=subprocess.STDOUT) as game:
-            started = news = time.monotonic()
+            news, patience = time.monotonic(), Patience(7200)  # an hour, at two looks a second
             # the big libraries that an interrupted setup left count as parts, so that the bar goes on where it was
             shown, large = 0.0, len(list((slot / "ee").glob("*" + LIB)))
             parts = 1 + sum(f.stat().st_size > 4 << 20 for f in (slot / "ee").glob("*" + LIB))
             while game.poll() is None:
-                if time.monotonic() - started > 5400:
-                    raise RuntimeError(f"Translating the game took too long; see {log}")
                 time.sleep(0.5)
                 ready, done, total = translated(slot / "ee")
+                if patience.over(os.fstat(stream.fileno()).st_size, ready, done, total):
+                    raise RuntimeError(f"Translating the game stood still for an hour. The next start goes on with what is finished; see {log}")
                 if total <= 20 or not done or done > total:  # a small library takes a second or two
                     continue
                 if ready != large:  # nobody knows beforehand how many libraries there will be: the first is the biggest, and each one fills a part of what is left
@@ -257,17 +269,16 @@ def unpack(slot, command, compiler, jobs):
 
 
 def watch(command, env, stream, look, timeout=3600):
-    """together.run() that calls look() once a second while the program runs."""
+    """together.run() that calls look() once a second while the program runs. Gives up after `timeout` looks without a new log line or a new answer of look()."""
     with together.started(command, env=env, stdout=stream, stderr=subprocess.STDOUT) as part:
-        end = time.monotonic() + timeout
+        patience = Patience(timeout)
         while True:
             try:
                 status = part.wait(1)
                 break
             except subprocess.TimeoutExpired:
-                if time.monotonic() > end:
+                if patience.over(look(), os.fstat(stream.fileno()).st_size):
                     raise
-                look()
     if status:
         raise subprocess.CalledProcessError(status, command[0])
 
@@ -317,14 +328,15 @@ def warm(slot, command, compiler):
             def look():  # minutes pass here on a slow computer; without a sign of life they look like a hang
                 nonlocal reached, made, news
                 if name not in ROUTES or time.monotonic() - news < QUIET:
-                    return
+                    return reached, made
                 picture = max(reached, picture_reached(Path(temp)))
                 count = max(made, programs_made(slot / "vu", log.read_text(errors="replace"), known))  # a library is uncounted for a moment
                 if (picture, count) == (reached, made):
-                    return
+                    return reached, made
                 reached, made, news = picture, count, time.monotonic()
                 progress(part + share * picture / frames, f"Playing the start of a race unseen, picture {picture} of {frames}" +
                          (f", {count} more vector programs compiled" if count else ""))
+                return reached, made
             with log.open("wb") as stream:
                 watch([*command, "--game-dir", temp, "--quick-dir", temp, "--no-record", "--misses", str(Path(temp) / "misses.txt"),
                        "--memcard", str(Path(temp) / "card.ps2"), "--rtc", "17000",  # the clock the route was recorded with
@@ -370,7 +382,7 @@ def warm_card(slot, command, compiler, api="auto"):
     log = slot / "warm-card.log"
     start = news = time.monotonic()
 
-    def look():  # the driver says nothing about how far it is
+    def look():  # the driver says nothing about how far it is, so this is no sign of life: no answer
         nonlocal news
         if time.monotonic() - news >= 3 * QUIET:
             news = time.monotonic()

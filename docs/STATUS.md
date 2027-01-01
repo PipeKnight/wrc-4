@@ -9,6 +9,11 @@
   kept the first time, 27 libraries and 99 of 164 files the second, a file that I had cut short on purpose was made again, no program went on alone, and nothing unfinished was left. Before, five parts of this length always began at the first file.
   A saved game then gave the same 66 pictures as in 1.0.4, and nothing was translated again.
   **Open:** sound, and the same on Windows.
+- **A slow computer no longer loses a step of the setup to a time limit.** The long translation ended after 90 minutes in all and the setup with it. The unseen race ended after an hour, and the game then compiled all its vector programs while playing. Now only
+  an hour without a new picture, program, file or log line ends them. Looks are counted, not the clock, which also runs while the computer sleeps. The limit for preparing the graphics card (ten minutes) counts from the last log line, too; a stop there only makes
+  the first start longer. Found in Tourist Trophy. Tried with a made-up game and a made-up clock (`tests/test_tools.py`); the old code fails these tests. **Open:** a setup on a computer that really is this slow. The engine itself still gives up when one batch of
+  vector programs takes ten minutes.
+- Esc presses Start and Triangle together. In WRC II Extreme that changed the view at every pause. Here Esc has been Start alone since the driving keys, so nothing changes.
 
 ## 2027-01-01 · Version 1.0.4, published
 
