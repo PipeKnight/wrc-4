@@ -107,7 +107,8 @@ Images, the boot program, generated code, saves and captures stay under `local/`
 
 - [ps2-native-recomp](https://github.com/exoteric33/ps2-native-recomp) by exoteric33, Samir Nuri and others (MIT up to 17 December 2026): the
   translator and the runtime, at a pinned revision. The `upstream-*.patch` files bring later MIT commits by ripsnort, exoteric33, Stilgear and
-  AsuraSerph to it; each names its commits. The other patches are shared with my other PS2 ports.
+  AsuraSerph to it; each names its commits. The other patches are shared with my other PS2 ports;
+  `auto-compiling.patch` is from my TOCA Race Driver 3 port by way of WRC II Extreme.
 - [SDL_GameControllerDB](https://github.com/mdqinc/SDL_GameControllerDB) at commit `70f82c2cf9390c3f0add552eb36b60d360c4f91d`, unchanged: the button
   layouts of controllers that SDL itself does not know, under the [zlib licence](third_party/gamecontrollerdb/LICENSE).
 

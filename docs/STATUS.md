@@ -17,6 +17,8 @@
   switched off and comes back with Ctrl or `--settings`. `packaging/StartWindow.cs` is the file of my WRC II Extreme port, unchanged (e14a55c); what it offers was first in WRC: Rally Evolved. An option on the command line, as RecompLauncher gives them, never opens it.
   Tried on Windows 11 with the program built from the sources and stand-ins for the build tools and the game (`tests/windows_folder.py`, `tests/windows_launcher.py`): every choice reaches the game, a wrong image is refused, and choosing and moving the
   folder work as before. **Open:** the window of a finished package with the real game, and other display scalings.
+- **Auto waits for the compiler.** While vector programs are still being compiled, the game runs slowly, and Auto took that for a slow graphics card: it went to 1x and stayed there. Pictures with many programs still in the slow way no longer count, for a
+  minute at most. `patches/auto-compiling.patch`, from my TOCA Race Driver 3 port (61414bf) by way of WRC II Extreme. `ps2autoscaletest` needs no game, and the check of the packages runs it on all three systems. **Open:** the limit of 200 slow calls a picture was measured in TOCA Race Driver 3, not here.
 - Esc presses Start and Triangle together. In WRC II Extreme that changed the view at every pause. Here Esc has been Start alone since the driving keys, so nothing changes.
 
 ## 2027-01-01 · Version 1.0.4, published

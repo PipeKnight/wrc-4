@@ -158,3 +158,4 @@ vu1-madd-no-choice.patch
 exit-compilers.patch
 reciprocal-as-divide.patch
 ee-live-resume.patch
+auto-compiling.patch
