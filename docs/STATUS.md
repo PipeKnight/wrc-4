@@ -7,7 +7,8 @@
   translation is kept, as before. The bar now moves with every big library; it stood still after the first. `ps2resumetest` needs no game and no compiler, and the check of the packages runs it on all three systems.
   Seen with the real disc on Linux, without a compiler cache: ended by force after 1,050 seconds and again after as long, it was ready in the third part; 3 libraries and 171 of 180 files were
   kept the first time, 27 libraries and 99 of 164 files the second, a file that I had cut short on purpose was made again, no program went on alone, and nothing unfinished was left. Before, five parts of this length always began at the first file.
-  **Open:** pictures and sound of a game set up this way, and the same on Windows.
+  A saved game then gave the same 66 pictures as in 1.0.4, and nothing was translated again.
+  **Open:** sound, and the same on Windows.
 
 ## 2027-01-01 · Version 1.0.4, published
 
