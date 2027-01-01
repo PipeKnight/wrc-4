@@ -11,18 +11,26 @@ import struct
 import subprocess
 import sys
 import tempfile
+import time
 
 
 def fixture():
-    """Store 0x5AA5 at 0x101000, send a small vector program to VIF1 and wait. From the Tourist Trophy port's check_runtime.py."""
-    words = [0x3C080010, 0x34095AA5, 0xAD091000, 0x3C0B1000]
+    """Switch the picture output on (640 x 512, 50 Hz), store 0x5AA5 at 0x101000, send a small vector program to VIF1 and wait. From the Tourist Trophy
+    port's check_runtime.py; the picture output from Test-HelperWait.py of my Rally Evolved port (03ed7f2): without it no picture is ever shown."""
+    words = [0x3C081200]  # lui t0, 0x1200: the registers of the picture output
+    for at, v in ((0x00, 0x8066), (0x20, 1), (0x90, 0x1400), (0xA0, 0x001FF9FF01848290)):  # PMODE, SMODE2, DISPFB2, DISPLAY2
+        words += [0x3C090000 | v >> 48, 0x35290000 | v >> 32 & 0xFFFF, 0x0009483C,  # the upper half: lui, ori, dsll32
+                  0x3C0A0000 | v >> 16 & 0xFFFF, 0x354A0000 | v & 0xFFFF, 0x000A503C, 0x000A503E,  # the lower half without its sign: lui, ori, dsll32, dsrl32
+                  0x012A4825, 0xFD090000 | at]  # or, sd
+    words += [0x3C080010, 0x34095AA5, 0xAD091000, 0x3C0B1000]
     for offset in range(0x100, 0x150, 16):
         words.extend((0x790A0000 | offset, 0x7D6A5000))
     words.extend((0x1000FFFF, 0))
     nop = (0x8000033C, 0x000002FF)
     vif = (0, 0, 0, 0x4A070000, 0x42010003, nop[1], *nop, nop[0], 0x400002FF,
            *nop, 0x1002002A, nop[1], 0x48000800, nop[1], *nop, 0x14000000, 0)
-    code = struct.pack("<16I", *words).ljust(0x100, b"\0") + struct.pack("<20I", *vif)
+    assert len(words) * 4 <= 0x100  # the vector program starts there
+    code = struct.pack(f"<{len(words)}I", *words).ljust(0x100, b"\0") + struct.pack("<20I", *vif)
     entry = 0x100000
     header = struct.pack("<16sHHIIIIIHHHHHH", b"\x7fELF\x01\x01\x01", 2, 8, 1, entry, 52, 0, 0, 52, 32, 1, 0, 0, 0)
     return (header + struct.pack("<8I", 1, 0x100, entry, entry, len(code), len(code), 5, 0x100)).ljust(0x100, b"\0") + code
@@ -93,6 +101,27 @@ def main():
             print(f"Package: {name}: exit {code}", *(seen if extra else [line for line in seen if "adapter" in line or " on " in line or "software renderer" in line]), sep="\n  ")
             if not extra and (code or "[peek] 00101000: 00005AA5" not in text):
                 raise SystemExit(f"{name}: exit {code}\n{text[-4000:]}")
+        # In a real window on Direct3D 12, with a message to the window before every picture, as a driver may send one: the window's thread has to answer
+        # while it waits for the helper that shows the picture. Without patches/helper-wait.patch both would wait for ever. At least 60 of 100 pictures
+        # have to be handed over, or nothing was tested. Microsoft's software device on GitHub needs up to 0.75 s for each at 2x, hence 1x and the long limit.
+        if os.name == "nt":
+            real = {k: v for k, v in card.items() if k not in ("SDL_VIDEODRIVER", "PS2_NO_SDL_PICTURE")}
+            real.update(PS2_GPU_BACKEND="dx12", PS2_GPU_SOFTWARE_ADAPTER="1", PS2_TEST_PRESENT_MESSAGE="1", PS2_NO_LIMIT="1", PS2_AUTO_SCALE="0", PS2_SCALE="1",
+                        PS2_PRESENT_SKIP="0")  # every picture is shown, also one like the last
+            for name, on in (("helper threads off", "0"), ("helper threads on", "1")):
+                log, began = work / f"{name}.log", time.monotonic()
+                try:
+                    with log.open("wb") as stream:
+                        code = subprocess.run([work / desktop.RUNNER, program, "--pal", "--frames", "100", "--no-record", "--game-dir", work, "--quick-dir", work, "--window"],
+                                              env=dict(real, PS2_TILE_THREAD=on, PS2_GPU_SUBMIT_THREAD=on), cwd=work, stdout=stream, stderr=subprocess.STDOUT, timeout=600, stdin=subprocess.DEVNULL).returncode
+                except subprocess.TimeoutExpired:
+                    code = "none, stopped after 600 s"
+                text = log.read_text(errors="replace")
+                shown = re.search(r"^\[gpu\] (\d+) submits", text, re.M)
+                shown = int(shown[1]) if shown else 0
+                print(f"Package: {name}, in a window on Direct3D 12: exit {code}, {shown} pictures handed over, {time.monotonic() - began:.0f} s", *(line for line in text.splitlines() if line.startswith(("[startup]", "[window]", "[crash]"))), sep="\n  ")
+                if code or "stopped after 100 frames" not in text or " on Direct3D 12" not in text or "presenting through WebGPU" not in text or shown < 60:
+                    raise SystemExit(f"{name}: exit {code}\n{text[-4000:]}")
         tests = ("ps2tilelisttest", "ps2uploadtest", "ps2startsdltest", "ps2frameclocktest", "ps2vusumtest", "ps2formattest", "ps2vuroundtest", "ps2vucleanuptest", "ps2vifquicktest",
                  "ps2vifunpacktest", "ps2iopheldtest", "ps2reciprocaltest", "ps2exitcompilerstest", "ps2resumetest", "ps2autoscaletest")
         subprocess.run(["cmake", "--build", work / "build", "-j", str(args.jobs), "--target", "ps2padtest", "ps2frameplacetest", *tests], check=True)

@@ -20,9 +20,12 @@
   folder work as before. **Open:** the window of a finished package with the real game, and other display scalings.
 - **Auto waits for the compiler.** While vector programs are still being compiled, the game runs slowly, and Auto took that for a slow graphics card: it went to 1x and stayed there. Pictures with many programs still in the slow way no longer count, for a
   minute at most. `patches/auto-compiling.patch`, from my TOCA Race Driver 3 port (61414bf) by way of WRC II Extreme. `ps2autoscaletest` needs no game, and the check of the packages runs it on all three systems. **Open:** the limit of 200 slow calls a picture was measured in TOCA Race Driver 3, not here.
-- **The window answers while a helper thread shows the picture.** With `PS2_GPU_SUBMIT_THREAD=1` on Windows a message to the window could make both threads wait for each other for ever. The option is off there and no setting turns it on, so no player
-  met this. `helper-wait.patch`, unchanged from my Rumble Racing port, comes before such a setting. 300 pictures in a real window on Direct3D 12 (NVIDIA card, a made-up program, no disc), with a message before each: the sources of WRC: Rally Evolved 1.0.4
-  stop without the patch, this engine shows them all with it. `ps2tilelisttest` passes and now belongs to the check of the packages. **Open:** the game itself with the helpers on Windows.
+- **Helper threads on Windows, on trial.** `--helper-threads on`, also in the start window and for RecompLauncher, lets two more threads share the work of drawing. They are on by default on Linux and stay off on Windows, so nothing changes for
+  players who leave it alone. The setting and its test are from my WRC II Extreme port (6db64d9). How much they gain in this game is not measured; in WRC 3 on Linux it was about a fifth at 2x on four slow cores, and in WRC II Extreme nothing on two cores.
+  `helper-wait.patch`, unchanged from my Rumble Racing port: showing a picture can send the window a message, and the window's thread was waiting for the helper, so the game could stand still for ever. Now it answers while it waits.
+  A made-up program showed 300 pictures in a real window on Direct3D 12 (NVIDIA card) with a message before each; the sources of WRC: Rally Evolved 1.0.4, without the patch, stop there. The check of the packages on Windows does it with 100
+  pictures on Microsoft's software device, helpers off and on, and runs `ps2tilelisttest` everywhere. **Open:** the first run of that check, and the game itself with the helpers on Windows.
+- **Every text of the start window has room**, and the test of the window names one that has not. Also from WRC II Extreme (b0f97b3).
 - Esc presses Start and Triangle together. In WRC II Extreme that changed the view at every pause. Here Esc has been Start alone since the driving keys, so nothing changes.
 
 ## 2027-01-01 · Version 1.0.4, published

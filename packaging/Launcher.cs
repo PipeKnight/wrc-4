@@ -213,7 +213,8 @@ class Launcher {
             "2x|--scale 2", "3x|--scale 3", "4x, for strong graphics cards|--scale 4", "1x with fewer threads, for weak processors|--scale low-spec"),
         new StartWindow.Setting("vsync", "VSync", "As set in the F1 menu", "On: no tearing|--vsync on", "Off: less delay|--vsync off"),
         new StartWindow.Setting("controls", "Controls", "Controller or keyboard", "Controller with the triggers as pedals|--controls racing-triggers", "Steering wheel and pedals|--controls wheel"),
-        new StartWindow.Setting("graphics", "Graphics", "Automatic", "Direct3D 12|--api dx12", "Vulkan|--api vulkan"));
+        new StartWindow.Setting("graphics", "Graphics", "Automatic", "Direct3D 12|--api dx12", "Vulkan|--api vulkan"),
+        new StartWindow.Setting("helpers", "Helper threads", "Off", "On: may be faster at 2x and more (new, on trial)|--helper-threads on"));
 
     static string Option(List<string> args, string name) {
         int i = args.IndexOf(name);
@@ -236,7 +237,7 @@ class Launcher {
             Console.WriteLine("  --where lists where the game's files are");
             Console.WriteLine("  [--data-dir DIR] [--setup-dir DIR] [--jobs N] [--cpu auto|avx2|sse4.1|sse2] [--frames N] [--no-card]");
             Console.WriteLine("  [--controls classic|racing-triggers|wheel]");
-            Console.WriteLine("  [--fullscreen] [--size WIDTHxHEIGHT] [--scale auto|1|2|3|4|low-spec] [--vsync on|off]");
+            Console.WriteLine("  [--fullscreen] [--size WIDTHxHEIGHT] [--scale auto|1|2|3|4|low-spec] [--vsync on|off] [--helper-threads on|off]");
             Console.WriteLine("  [--api auto|dx12|vulkan|software] [--presentation standard|sdl]");
             return 0;
         }

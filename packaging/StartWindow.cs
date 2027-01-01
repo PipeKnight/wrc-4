@@ -69,6 +69,30 @@ class StartWindow {
         }
     }
 
+    // The place a label's text takes at this width, without the space GetPreferredSize adds around it.
+    static Size Need(Label label, int width) {
+        return TextRenderer.MeasureText(label.Text, label.Font, new Size(width, int.MaxValue), TextFormatFlags.WordBreak | TextFormatFlags.NoPrefix);
+    }
+
+    // For tests: with START_WINDOW_CHECK=100 the window names every text that does not fit into its place, with 50 into half of it.
+    static void Check(Form form) {
+        int percent;
+        if (!int.TryParse(Environment.GetEnvironmentVariable("START_WINDOW_CHECK"), out percent)) return;
+        foreach (Control part in form.Controls) {
+            int width = part.Width * percent / 100;
+            var box = part as ComboBox;
+            if (box != null) {
+                foreach (object entry in box.Items)
+                    if (TextRenderer.MeasureText(entry.ToString(), box.Font).Width > width - SystemInformation.VerticalScrollBarWidth - 6) Console.WriteLine("does not fit: " + entry);
+            } else if (!(part is TextBox) && part.Text.Length > 0) {
+                var label = part as Label;
+                Size need = label != null ? Need(label, width) : part.GetPreferredSize(Size.Empty);
+                if (need.Width > width || (label != null && need.Height > part.Height))
+                    Console.WriteLine("does not fit: " + part.Text + " (needs " + need.Width + "x" + need.Height + ", has " + width + "x" + part.Height + ")");
+            }
+        }
+    }
+
     // Returns false if the player closes the window. Only an image that fits lets the game start.
     public bool Show(ref string image) {
         string chosen = image;
@@ -82,15 +106,15 @@ class StartWindow {
             form.MaximizeBox = false;
             form.StartPosition = FormStartPosition.CenterScreen;
             try { form.Icon = Icon.ExtractAssociatedIcon(Application.ExecutablePath); } catch (ArgumentException) {} catch (IOException) {}
-            var text = new Label {Left = 14, Top = 12, Width = 532, Height = 18, UseMnemonic = false, Text = disc};
+            var text = new Label {Left = 14, Top = 12, Width = 532, Height = 18, UseMnemonic = false, UseCompatibleTextRendering = false, Text = disc};
             var path = new TextBox {Left = 14, Top = 32, Width = 440, Name = "image", Text = image, AccessibleName = disc};
             var browse = new Button {Left = 462, Top = 30, Width = 84, Height = 25, Text = "Browse..."};
-            var state = new Label {Left = 14, Top = 60, Width = 532, Height = 34, UseMnemonic = false, ForeColor = Color.Firebrick};
+            var state = new Label {Left = 14, Top = 60, Width = 532, Height = 34, UseMnemonic = false, UseCompatibleTextRendering = false, ForeColor = Color.Firebrick};
             form.Controls.AddRange(new Control[] {text, path, browse, state});
             int top = 98;
             var boxes = new List<ComboBox>();
             foreach (Setting setting in settings) {
-                form.Controls.Add(new Label {Left = 14, Top = top + 4, Width = 130, Height = 20, UseMnemonic = false, Text = setting.Label});
+                form.Controls.Add(new Label {Left = 14, Top = top + 4, Width = 130, Height = 20, UseMnemonic = false, UseCompatibleTextRendering = false, Text = setting.Label});
                 var box = new ComboBox {Left = 150, Top = top, Width = 396, DropDownStyle = ComboBoxStyle.DropDownList, Name = setting.Name, AccessibleName = setting.Label};
                 box.Items.AddRange(setting.Texts);
                 box.SelectedIndex = setting.Chosen;
@@ -98,11 +122,14 @@ class StartWindow {
                 form.Controls.Add(box);
                 top += 31;
             }
-            var hint = new Label {Left = 14, Top = top + 6, Width = 532, Height = 50, UseMnemonic = false, Text = note};
+            var hint = new Label {Left = 14, Top = top + 6, Width = 532, Height = 50, UseMnemonic = false, UseCompatibleTextRendering = false, Text = note};
+            form.Controls.Add(hint);
+            hint.Height = Math.Max(34, Need(hint, hint.Width).Height + 2);  // as high as its text needs
+            top += hint.Height - 50;
             var always = new CheckBox {Left = 14, Top = top + 62, Width = 330, Height = 24, Text = "Show this window at every start", Checked = Always};
             var start = new Button {Left = 346, Top = top + 60, Width = 108, Height = 27, Text = "Start the game"};
             var quit = new Button {Left = 462, Top = top + 60, Width = 84, Height = 27, Text = "Quit", DialogResult = DialogResult.Cancel};
-            form.Controls.AddRange(new Control[] {hint, always, start, quit});
+            form.Controls.AddRange(new Control[] {always, start, quit});
             form.ClientSize = new Size(560, top + 100);
             path.TextChanged += (s, e) => state.Text = "";
             browse.Click += (s, e) => {
@@ -119,9 +146,10 @@ class StartWindow {
                 chosen = Path.GetFullPath(picked);
                 form.DialogResult = DialogResult.OK;
             };
+            state.TextChanged += (s, e) => Check(form);
             form.AcceptButton = start;
             form.CancelButton = quit;
-            form.Shown += (s, e) => { if (path.Text.Length == 0) browse.Focus(); else start.Focus(); };
+            form.Shown += (s, e) => { Check(form); if (path.Text.Length == 0) browse.Focus(); else start.Focus(); };
             if (form.ShowDialog() != DialogResult.OK) return false;
             for (int i = 0; i < boxes.Count; ++i) settings[i].Chosen = boxes[i].SelectedIndex;
             Always = always.Checked;

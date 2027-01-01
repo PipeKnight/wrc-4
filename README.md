@@ -56,8 +56,11 @@ after the setup, which needs 2.5 GB free while it runs. Deleting it removes the 
 
 On Linux and macOS, `WRC4_DATA` or `--data-dir` names another folder. Graphics drivers keep their own stores of finished graphics programs elsewhere.
 
-- On Windows the start window has full screen, the resolution, VSync, the kind of controls and the graphics interface. "As set in the F1 menu" leaves a choice
+- On Windows the start window has full screen, the resolution, VSync, the kind of controls, the graphics interface and the helper threads. "As set in the F1 menu" leaves a choice
   to the game's own menu.
+- **Helper threads** (start window, RecompLauncher, or `--helper-threads on`): two more threads share the work of drawing. On Linux they are on unless you choose `off`. On Windows they are new and off at first: with four
+  processor cores or more they may make the game faster at 2x and higher, and they take more memory, about 250 MB in my WRC II Extreme port. With two cores leave them off: there they gained nothing. If the picture stops or looks wrong with them,
+  switch them off again and tell me.
 - **F1**, or Select and Start together, opens the menu: quick saves, picture, resolution, keys, quit. A note at the start says so.
 - The keyboard has new keys since 1.0.0, made for driving. A `keys.ini` with changed keys stays as it is; otherwise the new keys replace the
   old ones at the next start. F1, Change keys changes them. They expect the standard layout in the game's own controller menu.

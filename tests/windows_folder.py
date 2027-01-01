@@ -284,11 +284,11 @@ def first(temp, other, report, disc, note, usual, built):
 
     def pick(box, entry):
         user.SendMessageTimeoutW(box, 0x14E, entry, None, 2, 5000, None)  # CB_SETCURSEL
-    run = Program(program, report)
+    run = Program(program, report, START_WINDOW_CHECK="100")
     window, field, boxes, buttons, said = run.controls()
     check("the start window knows the disc image", text(field) == str(disc), text(field))
-    check("it has the five settings and says where 16:9 is", len(boxes) == 5 and all(name in said() for name in ("Display", "Resolution", "VSync", "Controls", "Graphics", "Aspect Ratio")), (len(boxes), said()))
-    check("at first every setting is the one without an option", [text(box) for box in boxes] == ["Window", "As set in the F1 menu", "As set in the F1 menu", "Controller or keyboard", "Automatic"], [text(box) for box in boxes])
+    check("it has the six settings and says where 16:9 is", len(boxes) == 6 and all(name in said() for name in ("Display", "Resolution", "VSync", "Controls", "Graphics", "Helper threads", "Aspect Ratio")), (len(boxes), said()))
+    check("at first every setting is the one without an option", [text(box) for box in boxes] == ["Window", "As set in the F1 menu", "As set in the F1 menu", "Controller or keyboard", "Automatic", "Off"], [text(box) for box in boxes])
     run.write(field, temp / "nothing.iso")
     run.press(buttons["Start the game"])
     check("an image that is not there is said, and the window stays", "no such file" in said() and run.process.poll() is None, said())
@@ -296,22 +296,25 @@ def first(temp, other, report, disc, note, usual, built):
     run.press(buttons["Start the game"])
     check("so is a file that is no disc image", "not a PlayStation 2 disc image" in said() and run.process.poll() is None, said())
     run.write(field, f'"{disc}"')  # as Explorer copies a path
-    for box, entry in zip(boxes, (1, 3, 2, 1, 2)):
+    for box, entry in zip(boxes, (1, 3, 2, 1, 2, 1)):
         pick(box, entry)
     picture(window)
     run.press(buttons["Show this window at every start"])
     run.press(buttons["Start the game"])
-    chosen = "|--fullscreen|--scale|2|--vsync|off|--controls|racing-triggers|--api|vulkan"
+    chosen = "|--fullscreen|--scale|2|--vsync|off|--controls|racing-triggers|--api|vulkan|--helper-threads|on"
     code, data, _, _, options, out = run.end(False)
+    check("every text of the start window fits into its place, messages included", "does not fit" not in out, out)
     check("the chosen settings reach the game", code == 0 and options.endswith(f"--disc|{disc}{chosen}"), (code, options, out))
     check("the program says how the window comes back", "hold Ctrl" in out and "--settings" in out, out)
     run = Program(program, report)
     code, data, _, _, options, out = run.end(False)
     check("switched off, the window stays away and the settings stay", code == 0 and options.endswith(f"--disc|{disc}{chosen}"), (code, options, out))
-    run = Program(program, report, "--settings")
+    run = Program(program, report, "--settings", START_WINDOW_CHECK="45")
     window, field, boxes, buttons, said = run.controls()
-    check("--settings shows it with the chosen settings", [text(box) for box in boxes] == ["Full screen", "2x", "Off: less delay", "Controller with the triggers as pedals", "Vulkan"], [text(box) for box in boxes])
+    check("--settings shows it with the chosen settings", [text(box) for box in boxes] == ["Full screen", "2x", "Off: less delay", "Controller with the triggers as pedals", "Vulkan", "On: may be faster at 2x and more (new, on trial)"], [text(box) for box in boxes])
     run.press(buttons["Quit"])
+    run.process.wait(60)
+    check("the test notices a text that is too long", "does not fit: " in run.out.read_text(errors="replace"), run.out.read_text(errors="replace"))
     before = (beside / "start.txt").read_bytes()
     check("closed without a start, nothing changes", run.process.wait(60) == 0 and (beside / "start.txt").read_bytes() == before)
     (beside / "start.txt").write_text("window = on\nresolution = --scale 64\nnothing known\nsounds = loud\n")

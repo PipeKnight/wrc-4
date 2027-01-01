@@ -13,6 +13,7 @@ import subprocess
 import sys
 import tempfile
 import time
+import types
 import unittest
 from unittest import mock
 import zipfile
@@ -155,10 +156,20 @@ class Player(unittest.TestCase):
             self.assertIn(flag, options)
             self.assertIn(flag, windows)
 
+    def test_helper_threads_are_switched_together_and_only_when_asked(self):
+        class Options(types.SimpleNamespace):
+            __getattr__ = lambda self, name: None  # every option not named is off
+        for choice, expected in (("on", {"1"}), ("off", {"0"}), (None, {None})):
+            env = {k: v for k, v in os.environ.items() if k not in ("PS2_TILE_THREAD", "PS2_GPU_SUBMIT_THREAD")}
+            with tempfile.TemporaryDirectory() as temp, mock.patch.object(desktop, "runner_command", return_value=[sys.executable, "-c", "pass"]), \
+                    mock.patch.object(desktop, "environment", return_value=env), contextlib.redirect_stdout(io.StringIO()):
+                desktop.play(Options(data_dir=Path(temp), controls="classic", helper_threads=choice), Path(temp), {}, Path(temp) / "game.iso", "clang++")
+            self.assertEqual({env.get("PS2_TILE_THREAD"), env.get("PS2_GPU_SUBMIT_THREAD")}, expected)
+
     def test_every_choice_of_the_start_window_is_an_option(self):
         import shlex
         lists = re.findall(r"new StartWindow\.Setting\((.*?)\)[,)]", (ROOT / "packaging/Launcher.cs").read_text(encoding="utf-8"), re.S)
-        self.assertEqual(len(lists), 5)
+        self.assertEqual(len(lists), 6)
         for setting in lists:
             choices = [(c + "|").split("|")[:2] for c in re.findall(r'"([^"]*)"', setting)[2:]]
             self.assertEqual([options for _, options in choices].count(""), 1, setting)

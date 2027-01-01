@@ -73,6 +73,16 @@
         {"label": "Classic", "args": ["--controls", "classic"]},
         {"label": "Racing triggers", "args": ["--controls", "racing-triggers"]}
       ]
+    },
+    {
+      "id": "helper-threads",
+      "label": "Helper threads",
+      "help": "New on Windows and on trial: two more threads share the work of drawing. May be faster at 2x and more on processors with four cores or more. If the picture stops or looks wrong, set it back to Usual.",
+      "in": "args",
+      "choices": [
+        {"label": "Usual", "args": []},
+        {"label": "On", "args": ["--helper-threads", "on"]}
+      ]
     }
   ],
   "saves": [
