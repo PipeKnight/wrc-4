@@ -123,10 +123,11 @@ def main():
                 if code or "stopped after 100 frames" not in text or " on Direct3D 12" not in text or "presenting through WebGPU" not in text or shown < 60:
                     raise SystemExit(f"{name}: exit {code}\n{text[-4000:]}")
         tests = ("ps2tilelisttest", "ps2uploadtest", "ps2startsdltest", "ps2frameclocktest", "ps2vusumtest", "ps2formattest", "ps2vuroundtest", "ps2vucleanuptest", "ps2vifquicktest",
-                 "ps2vifunpacktest", "ps2iopheldtest", "ps2reciprocaltest", "ps2exitcompilerstest", "ps2resumetest", "ps2autoscaletest", "ps2displaysettingstest")
+                 "ps2vifunpacktest", "ps2iopheldtest", "ps2reciprocaltest", "ps2exitcompilerstest", "ps2resumetest", "ps2autoscaletest", "ps2displaysettingstest", "ps2discbesidetest")
         subprocess.run(["cmake", "--build", work / "build", "-j", str(args.jobs), "--target", "ps2padtest", "ps2frameplacetest", *tests], check=True)
         for test in tests:
             subprocess.run([work / ("build/" + test + desktop.EXE)], cwd=work, check=True, timeout=900)  # ps2vucleanuptest tries every number
+        subprocess.run([work / ("build/ps2discbesidetest" + desktop.EXE), "late"], cwd=work, check=True, timeout=300)  # as on a busy computer
         # Can a frame's data be written where the graphics chip fetches it? The software adapters of the build machines count.
         api = {"win32": "dx12", "darwin": "metal"}.get(sys.platform, "vulkan")
         tried = subprocess.run([work / ("build/ps2frameplacetest" + desktop.EXE), api], cwd=work, timeout=600, stdin=subprocess.DEVNULL, capture_output=True, text=True,
