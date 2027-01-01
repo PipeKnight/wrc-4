@@ -614,6 +614,8 @@ def play(args, slot, info, image, compiler):
     env.update(PS2_KEYS=str(data / "keys.ini"), PS2_PAD_PROFILE=args.controls, PS2_PAD_PEDAL_RANGE=PEDALS, PS2_PAD_LIST=str(PAD_LIST))
     if args.size:
         env["PS2_WINDOW_SIZE"] = args.size
+    if args.picture:
+        env.update(PS2_PICTURE_FORMAT=args.picture, PS2_PICTURE_FORMAT_KEEP="1" if args.remember_picture else "0")
     if args.presentation == "sdl":
         env["PS2_SDL_RENDERER"] = "1"
     if args.vsync:
@@ -658,6 +660,10 @@ def main():
     p.add_argument("--fullscreen", action="store_true")
     p.add_argument("--vsync", choices=("on", "off"))
     p.add_argument("--helper-threads", choices=("on", "off"), help="two more threads share the work of drawing; usually only on Linux")
+    picture = p.add_mutually_exclusive_group()  # without one the choice in the F1 menu counts, 4:3 at first
+    for option, word in (("--original-aspect", "4:3"), ("--widescreen", "16:9"), ("--wide-camera", "wide")):
+        picture.add_argument(option, dest="picture", action="store_const", const=word)
+    p.add_argument("--remember-picture", action="store_true", help="keep this picture format, as if it were chosen in the F1 menu")
     p.add_argument("--no-card", action="store_true")
     p.add_argument("--frames", type=int, help="stop after this many frames")
     args = p.parse_args()

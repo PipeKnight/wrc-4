@@ -206,11 +206,31 @@ class Launcher {
     }
 
     const string Settings = "start.txt";
+    // The one choice that the window shares with the F1 menu, which keeps it in keys.ini: both always show the same.
+    static readonly string[] Pictures = {"--original-aspect", "--widescreen", "--wide-camera"}, PictureWords = {"4:3", "16:9", "wide"};
+    static readonly StartWindow.Setting picture = new StartWindow.Setting("picture", "Picture format", "4:3", "16:9, stretched|--widescreen",
+        "Wide race camera: more road, nothing stretched|--wide-camera");
+
+    static int KeptPicture(string data) {
+        string keys = data == null ? null : Path.Combine(data, "keys.ini");
+        if (!File.Exists(keys)) return 0;
+        Match line = Regex.Match(File.ReadAllText(keys), @"^[ \t]*picture_format[ \t]*=[ \t]*([^\s#]+)", RegexOptions.Multiline | RegexOptions.IgnoreCase);
+        return line.Success ? Math.Max(0, Array.IndexOf(PictureWords, line.Groups[1].Value.ToLowerInvariant())) : 0;
+    }
+
+    static List<string> Chosen(int kept) {  // the options of the window; the picture format only when it is another one than before
+        List<string> options = window.Arguments();
+        options.RemoveAll(option => Array.IndexOf(Pictures, option) >= 0);
+        if (picture.Chosen != kept) options.AddRange(new[] {Pictures[picture.Chosen], "--remember-picture"});
+        return options;
+    }
+
     static readonly StartWindow window = new StartWindow(Title, "Your WRC 4 disc image (Europe, SCES-52389), .iso",
-        "16:9 in the game: Options, Game Options, Visual, Aspect Ratio.\r\nEverything else, such as the keys and the look of the picture, is in the menu under F1 while you play.", WrongDisc,
+        "The wide race camera shows more of the road at the sides, and the speedometer and the other displays keep their shape.\r\nEverything else, such as the keys and the look of the picture, is in the menu under F1 while you play.", WrongDisc,
         new StartWindow.Setting("display", "Display", "Window", "Full screen|--fullscreen"),
         new StartWindow.Setting("resolution", "Resolution", "As set in the F1 menu", "Auto: 2x, and 1x if that is too slow|--scale auto", "1x, as on the PS2: the fastest|--scale 1",
             "2x|--scale 2", "3x|--scale 3", "4x, for strong graphics cards|--scale 4", "1x with fewer threads, for weak processors|--scale low-spec"),
+        picture,
         new StartWindow.Setting("vsync", "VSync", "As set in the F1 menu", "On: no tearing|--vsync on", "Off: less delay|--vsync off"),
         new StartWindow.Setting("controls", "Controls", "Controller or keyboard", "Controller with the triggers as pedals|--controls racing-triggers", "Steering wheel and pedals|--controls wheel"),
         new StartWindow.Setting("graphics", "Graphics", "Automatic", "Direct3D 12|--api dx12", "Vulkan|--api vulkan"),
@@ -238,6 +258,7 @@ class Launcher {
             Console.WriteLine("  [--data-dir DIR] [--setup-dir DIR] [--jobs N] [--cpu auto|avx2|sse4.1|sse2] [--frames N] [--no-card]");
             Console.WriteLine("  [--controls classic|racing-triggers|wheel]");
             Console.WriteLine("  [--fullscreen] [--size WIDTHxHEIGHT] [--scale auto|1|2|3|4|low-spec] [--vsync on|off] [--helper-threads on|off]");
+            Console.WriteLine("  [--original-aspect | --widescreen | --wide-camera]");
             Console.WriteLine("  [--api auto|dx12|vulkan|software] [--presentation standard|sdl]");
             return 0;
         }
@@ -270,9 +291,10 @@ class Launcher {
             if (interactive) {  // the disc image and the settings of the last time, or ask
                 string image = File.Exists(remembered) ? File.ReadAllText(remembered).Trim() : "";
                 if (data != null) window.Load(Path.Combine(data, Settings));
+                int kept = picture.Chosen = KeptPicture(data);
                 if ((window.Always || asked || Control.ModifierKeys == Keys.Control || !File.Exists(image)) && !window.Show(ref image)) return 0;
                 args.AddRange(new[] {"--disc", image});
-                args.AddRange(window.Arguments());
+                args.AddRange(Chosen(kept));
             }
             string disc = Option(args, "--disc");
             if (disc == null && !args.Contains("--inspect-disc") && File.Exists(remembered)) {  // only options given: the disc image of the last time

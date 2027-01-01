@@ -168,8 +168,8 @@ class Player(unittest.TestCase):
 
     def test_every_choice_of_the_start_window_is_an_option(self):
         import shlex
-        lists = re.findall(r"new StartWindow\.Setting\((.*?)\)[,)]", (ROOT / "packaging/Launcher.cs").read_text(encoding="utf-8"), re.S)
-        self.assertEqual(len(lists), 6)
+        lists = re.findall(r"new StartWindow\.Setting\((.*?)\)[,);]", (ROOT / "packaging/Launcher.cs").read_text(encoding="utf-8"), re.S)
+        self.assertEqual(len(lists), 7)
         for setting in lists:
             choices = [(c + "|").split("|")[:2] for c in re.findall(r'"([^"]*)"', setting)[2:]]
             self.assertEqual([options for _, options in choices].count(""), 1, setting)

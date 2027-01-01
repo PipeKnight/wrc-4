@@ -1,0 +1,41 @@
+The window follows the 16:9 choice of WRC II Extreme
+
+Its option sets the same value as in WRC 3, but the code has both constants in front of the two stores. A third form for game-format.patch.
+
+Test: ps2formattest, made-up memory, no game data.
+
+diff --git a/runtime/include/ps2/wide.hpp b/runtime/include/ps2/wide.hpp
+--- a/runtime/include/ps2/wide.hpp
++++ b/runtime/include/ps2/wide.hpp
+@@ -110,6 +110,10 @@ struct Format {
+             if (!global || (at(3) & 0xffff0000u) != store(28) || at(5) != at(3)) return 0;
+             return global + signed_low(at(3));
+         }
++        if (at(0) == (0x10000004u | reg << 21) && at(1) == load(0x3f40) && at(2) == load(0x3f10) && at(3) == 0x10000002u) {  // WRC II Extreme
++            if (!global || (at(4) & 0xffff0000u) != store(28) || at(5) != at(4)) return 0;
++            return global + signed_low(at(4));
++        }
+         return 0;
+     }
+     void update(const unsigned char *ram, unsigned size) {
+diff --git a/tests/game_format.cpp b/tests/game_format.cpp
+--- a/tests/game_format.cpp
++++ b/tests/game_format.cpp
+@@ -47,10 +47,17 @@ int main() {
+         m.put(0x201000, {0x10400003, 0x3c023f10, 0x10000003, 0xaf8285e8, 0x3c023f40, 0xaf8285e8});
+         follow(m, f, 0x48f230 - 0x7a18, "form with the global pointer");
+     }
++    {   // the same with both constants in front of the stores
++        Memory m; Format f;
++        m.put(0x100158, {0x3c040027, 0x3c0501f8, 0x2484c1f0, 0x24a50000, 0x0080e025, 0x2403003c});
++        m.put(0x179000, {0x10600004, 0x3c033f40, 0x3c033f10, 0x10000002, 0xaf8380d8, 0xaf8380d8});
++        follow(m, f, 0x26c1f0 - 0x7f28, "second form with the global pointer");
++    }
+     {   // the two stores must name one value, and a similar table of constants is no match
+         Memory m; Format f;
+         m.put(0x200000, {0x10600005, 0x3c033f40, 0x3c033f10, 0x3c010048, 0x10000003, 0xac23bb00, 0x3c010048, 0xac23bb04});
+         m.put(0x210000, {0x10400003, 0x3c023f10, 0x10000003, 0xaf8285e8, 0x3c023f40, 0xaf8285e8});  // no global pointer known
++        m.put(0x220000, {0x10600004, 0x3c033f40, 0x3c033f10, 0x10000002, 0xaf8380d8, 0xaf8380d8});
+         m.run(f, 300);
+         check(!f.address && !game_wide, "other code is left alone");
+         check(f.pass == Format::passes, "the search ends");

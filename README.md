@@ -79,6 +79,9 @@ On Linux and macOS, `WRC4_DATA` or `--data-dir` names another folder. Graphics d
 - `--controls racing-triggers` puts accelerator and brake on the triggers and leaves the buttons free; `--controls wheel` is for wheels.
 - 16:9: choose it in the game, Options, Game Options, Visual, Aspect Ratio. The window follows that choice: a window that you have
   not resized grows wider, and a full screen of that shape is filled.
+- **Picture format** (F1, Display settings, or the start window): **4:3** is the picture as the game has it, also with its own 16:9. **16:9, stretched** pulls the
+  whole picture wide. With the **wide race camera** a race fills a window or screen that is wider than 4:3, up to 32:9, and shows more of the road; the
+  speedometer and the other displays keep their shape, and the menus stay as they are. It counts at once. `--wide-camera` and `--widescreen` do the same for one start.
 - The game knows the layouts of many more controllers, from a list that players keep together. One that is not in it joins when you
   press a button on it. If its buttons are in the wrong places, F1, Change keys swaps them. If a pad has an X-input mode, that one is always known.
 - A controller that drops out and comes back gets its old port. F1, Change keys, Gamepad buttons, Controllers changes the ports.
