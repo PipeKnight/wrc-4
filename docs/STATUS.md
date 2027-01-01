@@ -37,7 +37,7 @@
   players who leave it alone. The setting and its test are from my WRC II Extreme port (6db64d9). How much they gain in this game is not measured; in WRC 3 on Linux it was about a fifth at 2x on four slow cores, and in WRC II Extreme nothing on two cores.
   `helper-wait.patch`, unchanged from my Rumble Racing port: showing a picture can send the window a message, and the window's thread was waiting for the helper, so the game could stand still for ever. Now it answers while it waits.
   A made-up program showed 300 pictures in a real window on Direct3D 12 (NVIDIA card) with a message before each; the sources of WRC: Rally Evolved 1.0.4, without the patch, stop there. The check of the packages on Windows does it with 100
-  pictures on Microsoft's software device, helpers off and on, and runs `ps2tilelisttest` everywhere. **Open:** the first run of that check, and the game itself with the helpers on Windows.
+  pictures on Microsoft's software device, helpers off and on, and runs `ps2tilelisttest` everywhere. That check has passed on GitHub. **Open:** the game itself with the helpers on Windows.
 - **Every text of the start window has room**, and the test of the window names one that has not. Also from WRC II Extreme (b0f97b3).
 - **The setup log says when and on what.** Each line begins with the minutes and seconds since the start, and the log says how long it all took. Before "Graphics card ready" it names the processor and the graphics card, as the game's own start
   reports them. From my WRC II Extreme port (f239df1); there the time of a failure stands last, here before the reason, because the start programs show a player everything that follows the reason.
