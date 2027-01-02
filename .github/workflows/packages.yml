@@ -128,9 +128,12 @@ jobs:
           powershell.exe -NoProfile -ExecutionPolicy RemoteSigned -File local/check/support/portable.ps1 -Dir $tools
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
           "$tools\llvm-mingw\bin", "$tools\cmake\bin", "$tools\ninja" | Out-File -Append -Encoding utf8 $env:GITHUB_PATH
-      - name: Build and run the packaged runtime with a made-up program (Linux, macOS)
-        if: runner.os != 'Windows'
+      - name: Build and run the packaged runtime with a made-up program (Linux)
+        if: runner.os == 'Linux'
         run: python -B tools/check_package.py local/check/support
+      - name: Build and run the packaged runtime with a made-up program, using Apple's own Python 3.9 (macOS)
+        if: runner.os == 'macOS'
+        run: /usr/bin/python3 -B tools/check_package.py local/check/support
       - name: Build and run the packaged runtime with a made-up program, using the player's Python (Windows)
         if: runner.os == 'Windows'
         shell: pwsh

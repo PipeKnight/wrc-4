@@ -149,7 +149,7 @@ class Log:
             tools = [shutil.which(name) for name in (os.environ.get("CXX", "clang++"), "cmake", "ninja")]
             error.told = failure.lines(error, [*tools, *(self.setup.glob("*/" + RUNNER) if self.setup else ())], self.setup)
             if not isinstance(error, (RuntimeError, ValueError, OSError, subprocess.SubprocessError)):  # a fault of this program
-                self.file.write("".join(traceback.format_exception(error)))
+                self.file.write("".join(traceback.format_exception(type(error), error, error.__traceback__)))
             self.file.write("\n".join(error.told) + "\n")
         elif error:
             self.file.write(f"{failure.BEGIN}{kind.__name__}\n")
