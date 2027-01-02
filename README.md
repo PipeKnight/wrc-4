@@ -31,8 +31,8 @@ the RecompLauncher profile covers.
 | System | File | Needed first |
 | --- | --- | --- |
 | Windows x64 | `WRC4-Windows-x64.exe`, or `WRC4-Easy-Setup-Windows-x64.zip` for RecompLauncher | nothing; the first start downloads the build tools |
-| Linux x64 | `WRC4-Linux-x64.AppImage` or `.tar.gz` | Python 3.10+ and curl; the first start downloads the build tools if the system lacks them |
-| macOS 15 or later, Apple Silicon | `WRC4-macOS-arm64.dmg`, or the `.zip` for RecompLauncher | Python 3.10+, Clang, CMake, Ninja, SDL2, for example `brew install cmake ninja sdl2` and Xcode's command line tools |
+| Linux x64 | `WRC4-Linux-x64.AppImage` or `.tar.gz` | Python 3.9+ and curl; the first start downloads the build tools if the system lacks them |
+| macOS 15 or later, Apple Silicon | `WRC4-macOS-arm64.dmg`, or the `.zip` for RecompLauncher | Python 3.9+ (Apple's own will do), Clang, CMake, Ninja, SDL2, for example `brew install cmake ninja sdl2` and Xcode's command line tools |
 
 The game needs a graphics card with Direct3D 12 or Vulkan (on a Mac: Metal). On Windows, Intel graphics of the 4th Core generation (2013) and older have neither. The game starts there, but the processor has to draw the picture, and that is usually too slow to play.
 

@@ -26,6 +26,7 @@ import disc as discs
 import failure
 from game import DATA, EDITIONS, NAME, ROUTES, TITLE
 import linux_tools
+from scratch import scratch
 import tidy
 import together
 import vu0
@@ -401,7 +402,7 @@ def warm_card(slot, command, compiler, api="auto"):
             news = time.monotonic()
             progress(0.99, f"Preparing the graphics card, {news - start:.0f} seconds so far")
     try:
-        with tempfile.TemporaryDirectory(dir=slot, ignore_cleanup_errors=True) as temp, log.open("wb") as stream:
+        with scratch(slot) as temp, log.open("wb") as stream:
             watch([*command, "--game-dir", temp, "--quick-dir", temp, "--no-record", "--misses", str(Path(temp) / "misses.txt"), "--window",
                    "--frames", "2"], env, stream, look, timeout=600)
         text = log.read_text(errors="replace")
@@ -424,7 +425,7 @@ def starts(slot, command, compiler):
     """Whether the built game runs at all: one picture with the software renderer."""
     log = slot / "warm-start.log"
     try:
-        with tempfile.TemporaryDirectory(dir=slot, ignore_cleanup_errors=True) as temp, log.open("wb") as stream:
+        with scratch(slot) as temp, log.open("wb") as stream:
             together.run([*command, "--game-dir", temp, "--quick-dir", temp, "--no-record", "--misses", Path(temp) / "misses.txt", "--frames", "1"],
                          env=environment(slot, compiler, "software"), stdout=stream, stderr=subprocess.STDOUT, timeout=600)
     except (OSError, subprocess.SubprocessError):

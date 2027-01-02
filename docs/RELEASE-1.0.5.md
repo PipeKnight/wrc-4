@@ -9,6 +9,7 @@ More of the road in races, a page for the display settings in F1, and a setup th
 - **A slow disk holds the game up less.** The disc image is read beside the game.
 - **For trying out on Windows: "Helper threads".** Two more threads share the work of drawing. I have not measured how much they bring in this game. On Windows they are off, and nothing changes unless you switch them on in the start window, in RecompLauncher or with `--helper-threads on`. I'd like to hear what they do on your PC.
 - **Windows: the files never go into another game's folder.** If you chose the folder of another of my ports, this game went inside it, and deleting the other game would have taken your memory card along. Now the program refuses such a folder.
+- **macOS: Apple's own Python is enough.** The setup used something that came with Python 3.10 and stopped with the 3.9 that Apple delivers. I have not tried a whole setup on a Mac.
 - **The setup log says more.** It has the times and names the processor and the graphics card, which helps me with reports.
 
 ### Start here
@@ -19,7 +20,7 @@ You need an image of your own disc as an `.iso` file: the European disc `SCES-52
 - **Linux x64:** run the [AppImage](https://github.com/PipeKnight/wrc-4/releases/download/v1.0.5/WRC4-Linux-x64.AppImage), or extract the tarball and run `WRC4/AppRun`.
 - **Apple Silicon, macOS 15+:** open the DMG and copy WRC4 to Applications. The app is signed ad hoc, without Apple's notarization.
 
-Windows downloads its build tools on first use, about 320 MB, and so does Linux if the system lacks them; Linux needs Python 3.10+ and curl. macOS needs [build tools](https://github.com/PipeKnight/wrc-4/blob/v1.0.5/README.md#download-and-play). The first start builds the game on your computer. That took between 16 and 41 minutes on a test machine with slow cores that was busy with other work. Later starts go straight to the game.
+Windows downloads its build tools on first use, about 320 MB, and so does Linux if the system lacks them; Linux needs Python 3.9+ and curl. macOS needs [build tools](https://github.com/PipeKnight/wrc-4/blob/v1.0.5/README.md#download-and-play). The first start builds the game on your computer. That took between 16 and 41 minutes on a test machine with slow cores that was busy with other work. Later starts go straight to the game.
 
 **Coming from an older version:** the first start sets the game up once more, so keep the disc image at hand. Your memory card, keys and settings stay. On Windows it downloads about 115 MB of build tools for that.
 

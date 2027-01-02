@@ -45,6 +45,11 @@ jobs:
           python-version: "3.12"
       - name: Test the disc reader and the player's options
         run: python -B -m unittest discover -s tests
+      - name: The folder for the time being, on a Mac with Apple's own Python 3.9 as well
+        run: python -B tests/scratch_folder.py
+      - name: The player's scripts with Apple's own Python 3.9 (macOS)
+        if: runner.os == 'macOS'
+        run: /usr/bin/python3 -B tools/desktop.py --help
       - name: Check what the Windows program hands on and that others end with it
         if: runner.os == 'Windows'
         run: python -B tests/windows_launcher.py
