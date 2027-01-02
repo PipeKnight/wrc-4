@@ -4,7 +4,7 @@
 
 - **The game's files never go into the folder of another game.** Somebody who chose the folder of another of my ports got this game's folder inside it, and deleting the other game then took this memory card along. Such a folder and everything in it are
   refused now, in the window and with `--move`. A game that was only set up is known by the first line of "About this folder.txt". Found by my Wangan Midnight port; `packaging/GameFolder.cs` has the repair of my engine ps2nr (b0b2f75). One thing is new here:
-  that line also keeps the game's own folder its own when somebody renamed the memory card in it. `tests/windows_folder.py` has all cases. **Open:** its first run, which needs Windows.
+  that line also keeps the game's own folder its own when somebody renamed the memory card in it, and a folder from before that text is known by its usual name (ps2nr ec45b92, found by my Battle Gear 3 port). `tests/windows_folder.py` has all cases. **Open:** its first run, which needs Windows.
 - **No Windows start looks through all PowerShell modules.** The script that runs at every start loads the two modules it needs by name, as my engine ps2nr does (f8e0c26).
   Here the start program already names Windows' own modules only, and on one Windows 11 PC the line made no difference (half a second with and without it).
 - **The long translation goes on where the setup was interrupted.** It compiles a few very big libraries, ten minutes to an hour, and began again from nothing each time. `patches/ee-live-resume.patch` names the files after what they are made from and no longer after

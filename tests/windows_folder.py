@@ -474,6 +474,13 @@ def moving_parts(temp, other, report, disc, note, usual, built):
     code, data, _, _, _, out = Program(alone / "Game.exe", report).end()
     check("a renamed memory card does not make the own folder a foreign one", code == 0 and data == str(alone / NAME), (code, data, out))
     (alone / NAME / CARD).unlink(missing_ok=True)
+    about = alone / NAME / "About this folder.txt"
+    ours = about.read_bytes()
+    for content, own, name in ((None, True, "nor in a folder of a version that wrote no text yet: its name tells"), (b"Other Game Recomp\r\n", False, "but the title of another game counts before the name")):
+        about.unlink() if content is None else about.write_bytes(content)
+        code, *_, out = Program(alone / "Game.exe", report, "--where").end()
+        check(name, code == 0 and (f"Everything|{alone / NAME}" in out.splitlines()) == own, (code, out))
+    about.write_bytes(ours)
     (alone / NAME / "old card.ps2").rename(alone / NAME / CARD)
     moving(usual, "and back to the usual place", source=alone / NAME)
     check("which needs no note", not note.exists() and (usual / CARD).exists())

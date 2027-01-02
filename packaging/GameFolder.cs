@@ -61,9 +61,7 @@ class GameFolder {
     }
 
     bool Ours(string folder) {
-        if (Marked(folder, Unfinished) || Marked(folder, Left)) return false;
-        if (Others(folder)) return false;
-        if (Card != null && !Marked(folder, Card) && TitleIn(folder) == null && Directory.Exists(folder) && Directory.GetFiles(folder, "*.ps2").Length > 0) return false;
+        if (Marked(folder, Unfinished) || Marked(folder, Left) || Others(folder)) return false;
         foreach (string mark in marks) {
             string path = Path.Combine(folder, mark);
             if (File.Exists(path) || Directory.Exists(path)) return true;
@@ -85,12 +83,14 @@ class GameFolder {
     }
 
     // Whether this is the folder of another game of this kind: its text names another one, or it has no such text and only other memory cards beside what
-    // every such game leaves. Loose memory cards alone, as an emulator keeps them, are no such folder.
+    // every such game leaves. A version that wrote no text yet is known by the folder's name, if it is the usual one. Loose memory cards alone, as an
+    // emulator keeps them, are no such folder.
     bool Others(string folder) {
         if (!Directory.Exists(folder) || Marked(folder, Unfinished) || (Card != null && Marked(folder, Card))) return false;
         string whose = TitleIn(folder);
         if (whose != null) return whose != title;
-        return Card != null && Directory.GetFiles(folder, "*.ps2").Length > 0 &&
+        bool named = String.Equals(Path.GetFileName(folder.TrimEnd('\\')), name, StringComparison.OrdinalIgnoreCase);
+        return Card != null && !named && Directory.GetFiles(folder, "*.ps2").Length > 0 &&
             (Marked(folder, "keys.ini") || Marked(folder, "disc.txt") || Directory.Exists(Path.Combine(folder, "cache")));
     }
 
