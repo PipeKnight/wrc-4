@@ -8,6 +8,7 @@ More of the road in races, a page for the display settings in F1, and a setup th
 - **"Auto" resolution no longer drops to 1x at the start.** While the game still prepared parts of itself, Auto took the slow pictures for a slow graphics card and stayed at 1x.
 - **A slow disk holds the game up less.** The disc image is read beside the game.
 - **For trying out on Windows: "Helper threads".** Two more threads share the work of drawing. I have not measured how much they bring in this game. On Windows they are off, and nothing changes unless you switch them on in the start window, in RecompLauncher or with `--helper-threads on`. I'd like to hear what they do on your PC.
+- **Windows: the files never go into another game's folder.** If you chose the folder of another of my ports, this game went inside it, and deleting the other game would have taken your memory card along. Now the program refuses such a folder.
 - **The setup log says more.** It has the times and names the processor and the graphics card, which helps me with reports.
 
 ### Start here

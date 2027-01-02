@@ -380,6 +380,14 @@ def moving_parts(temp, other, report, disc, note, usual, built):
     (full / "photo.jpg").write_text("not ours")
     moving(usual / "inner", "a folder inside the old one is refused", False, message="inside the other")
     moving(other / ("long" * 40), "a path that is too long is refused", False, message="too long")
+    stranger, unplayed, loose = other / "Other game", other / "Only set up", other / "memcards"
+    for file in (stranger / "OTHER.ps2", stranger / "keys.ini", unplayed / "cache/x", unplayed / "About this folder.txt", loose / "Mcd001.ps2"):
+        file.parent.mkdir(parents=True, exist_ok=True)
+        file.write_text("Other Game Recomp\n\nEverything of the game" if file.suffix == ".txt" else "x")
+    theirs = tree(stranger), tree(unplayed)
+    for target, name in ((stranger, "the folder of another game"), (stranger / "states/deep", "a folder inside it"), (unplayed, "one of a game that was only set up")):
+        moving(target, f"{name} is refused: deleted with it, this game's memory card would be gone", False, message="These are the files of another game")
+    check("and nothing is left in them", (tree(stranger), tree(unplayed)) == theirs, (tree(stranger), tree(unplayed)))
     locked = temp / "locked"
     if not WINE:
         locked.mkdir()
@@ -452,12 +460,21 @@ def moving_parts(temp, other, report, disc, note, usual, built):
     check("the window for moving names both folders and suggests one beside the program", str(there) in said() and text(field) == str(alone / NAME), (text(field), said()))
     run.write(field, there)
     check("moving to the same place is refused", not enabled(buttons["Move the files"]) and "already there" in said(), said())
+    run.write(field, stranger / "here")
+    check("the window refuses another game's folder too", not enabled(buttons["Move the files"]) and "another game" in said(), said())
+    run.write(field, loose)
+    check("beside the loose memory cards of an emulator there is a place", enabled(buttons["Move the files"]) and str(loose / NAME) in said(), said())
     run.write(field, alone / NAME)
     before = tree(there)
     run.press(buttons["Move the files"])
     told = run.dismiss()
     code, *_, out = run.end()
     check("the files move with the window", code == 0 and tree(alone / NAME) == before and not there.exists() and str(alone / NAME) in told, (code, told, out))
+    (alone / NAME / CARD).rename(alone / NAME / "old card.ps2")
+    code, data, _, _, _, out = Program(alone / "Game.exe", report).end()
+    check("a renamed memory card does not make the own folder a foreign one", code == 0 and data == str(alone / NAME), (code, data, out))
+    (alone / NAME / CARD).unlink(missing_ok=True)
+    (alone / NAME / "old card.ps2").rename(alone / NAME / CARD)
     moving(usual, "and back to the usual place", source=alone / NAME)
     check("which needs no note", not note.exists() and (usual / CARD).exists())
 

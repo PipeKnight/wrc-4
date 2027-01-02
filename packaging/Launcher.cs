@@ -272,7 +272,7 @@ class Launcher {
         DateTime begun = DateTime.UtcNow;
         IDisposable held = null;
         try {
-            var folder = new GameFolder(Title, Files, 2560L << 20, 614L << 20, "cache", "WRC4.ps2", "keys.ini", "disc.txt");
+            var folder = new GameFolder(Title, Files, 2560L << 20, 614L << 20, "cache", "WRC4.ps2", "keys.ini", "disc.txt") {Card = "WRC4.ps2"};
             string data = Option(args, "--data-dir");
             named = data != null;  // RecompLauncher and whoever else says where; then nothing here changes
             data = named ? Path.GetFullPath(data) : folder.Find(interactive);
@@ -320,7 +320,7 @@ class Launcher {
                 Directory.CreateDirectory(data);
                 File.WriteAllText(Path.Combine(data, "disc.txt"), disc);
                 window.Save(Path.Combine(data, Settings));
-                File.WriteAllText(Path.Combine(data, "About this folder.txt"), About);
+                File.WriteAllText(Path.Combine(data, GameFolder.About), About);
             }
             if (!named) {  // temporary files, those of the build tools and of the game included, stay in the one folder as well
                 Console.WriteLine("The game's files are in " + data);
