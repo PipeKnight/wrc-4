@@ -72,6 +72,12 @@ def portable_installer(source):
     if script.count(say) != 1:
         raise RuntimeError("The end of the runtime's tool installer has changed")
     script = script.replace(say, say + "        if ($env:SETUP_REASON) { [IO.File]::WriteAllText($env:SETUP_REASON, $_.Exception.Message) }\n")
+    # Every start of the game runs this script. Its commands come from these two modules; loaded by name, before the first of them: otherwise Windows
+    # PowerShell looks through the modules of the computer one by one for that command.
+    first = "$ProgressPreference = 'SilentlyContinue'\n"
+    if script.count(first) != 1:
+        raise RuntimeError("The beginning of the runtime's tool installer has changed")
+    script = script.replace(first, first + "Import-Module Microsoft.PowerShell.Management, Microsoft.PowerShell.Utility\n")
     if "bypass" in script.lower() or script.count("    @{ Name = '") != 4:
         raise RuntimeError("The runtime's tool installer has changed")
     return script + "\n"
