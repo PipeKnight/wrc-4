@@ -128,7 +128,13 @@ class Program:
         while time.monotonic() < end and self.process.poll() is None:
             for window in windows(self.process.pid):
                 inner = [text(part) for part in parts(window)]
-                if what == ("message" if "WindowsForms" not in kind(window) else "start" if "Start the game" in inner else "folder") and len(inner) > 1:
+                if "WindowsForms" not in kind(window):
+                    found = "message" if len(inner) > 1 else None
+                elif "Start the game" in inner:
+                    found = "start"
+                else:  # the start window, half built or half gone, is none; nor is ours before all its parts are there
+                    found = "folder" if {"Use this folder", "Move the files"} & set(inner) and "Cancel" in inner and any("EDIT" in kind(p).upper() for p in parts(window)) else None
+                if what == found:
                     time.sleep(0.5)
                     return window
             time.sleep(0.1)
@@ -479,7 +485,8 @@ def moving_parts(temp, other, report, disc, note, usual, built):
     for content, own, name in ((None, True, "nor in a folder of a version that wrote no text yet: its name tells"), (b"Other Game Recomp\r\n", False, "but the title of another game counts before the name")):
         about.unlink() if content is None else about.write_bytes(content)
         code, *_, out = Program(alone / "Game.exe", report, "--where").end()
-        check(name, code == 0 and (f"Everything|{alone / NAME}" in out.splitlines()) == own, (code, out))
+        place = alone / NAME if own else usual
+        check(name, code == 0 and f"Everything       {place}" in out.splitlines() and ("Nothing is there yet" in out) != own, (code, out))
     about.write_bytes(ours)
     (alone / NAME / "old card.ps2").rename(alone / NAME / CARD)
     moving(usual, "and back to the usual place", source=alone / NAME)
